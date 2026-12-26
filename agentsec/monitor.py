@@ -305,18 +305,20 @@ class Monitor:
             known["seen"] = known["roots"][root] = now
             if a["cwd"]:
                 self._used[a["cwd"]] = now
-                self._look_at(a["cwd"], root)
+                self._look_at(a["cwd"])
         for pid in [p for p, s in self.sessions.items() if now - s["seen"] > KEEP_PROJECT]:
             del self.sessions[pid]
         for cwd in [c for c, at in self._used.items() if now - at > KEEP_PROJECT]:
             del self._used[cwd]
             self.projects.pop(cwd, None)
             self._git.pop(cwd, None)
+        for cwd in list(self.projects):     # those whose agent has just ended too: `git init` can be the last thing it did
+            self._look_at(cwd)
 
-    def _look_at(self, cwd: str, root: str, again: bool = False) -> None:
+    def _look_at(self, cwd: str, again: bool = False) -> None:
         """Start to compare the project, or go on with where its files are now. An agent started in a subdirectory also reads
         that directory's settings."""
-        place = self.projects.get(cwd)
+        place, root = self.projects.get(cwd), w.project_root(cwd)
         try:
             git = (root, w._git_dir(root))
             if place and self._git.get(cwd) == git and not again:
@@ -324,6 +326,10 @@ class Monitor:
             watched = [t for t in w.targets(cwd) if not t["name"].startswith("~/")]
             if place:
                 place.move(watched)
+                before = self._git[cwd][0]
+                for s in self.sessions.values():
+                    if before in s["roots"]:
+                        s["roots"].setdefault(root, s["roots"][before])
             else:
                 self.projects[cwd] = Place(watched)
             self._git[cwd] = git
@@ -392,7 +398,7 @@ class Monitor:
             root = w.project_root(cwd)
             some = self._look(cwd, place, root)
             if hooks_moved or any(map(self._moves_hooks, some)):
-                self._look_at(cwd, root, again=True)
+                self._look_at(cwd, again=True)
                 some += self._look(cwd, place, root)
             for c in some:
                 if (root, c["path"]) not in reported:       # two agents in one repository

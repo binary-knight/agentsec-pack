@@ -338,6 +338,8 @@ def test_more_of_a_session_is_read_when_its_end_is_too_recent(home, monkeypatch)
 
 @pytest.fixture
 def mon(home, monkeypatch):
+    if not os.path.isdir("/proc/self"):
+        pytest.skip("the monitor needs /proc")
     monkeypatch.setattr(m, "find_agents", lambda agents: [{"name": "Claude Code", "pid": 7, "cwd": str(home / "work/repo")}])
     sent = []
     monkeypatch.setattr(w, "send", lambda title, body, urgent=True: sent.append((title, body, urgent)) or True)

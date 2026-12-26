@@ -33,7 +33,7 @@ def place(tmp_path, monkeypatch):
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     fake = tmp_path / "bin" / name
     fake.parent.mkdir()
-    fake.symlink_to("/bin/sleep")
+    fake.symlink_to(sys.executable)     # not `sleep`, which on some systems does nothing under another name
     return home, repo, fake
 
 
@@ -42,7 +42,7 @@ def start_agent(place):
     started = []
 
     def go(cwd=None):
-        p = subprocess.Popen([str(place[2]), "60"], cwd=cwd or place[1])
+        p = subprocess.Popen([str(place[2]), "-ISc", "import time; time.sleep(60)"], cwd=cwd or place[1])
         started.append(p)
         # Popen returns once exec has happened, so the name is already in the process table.
         return p
@@ -401,6 +401,19 @@ def test_git_init_above_the_agent_does_not_lose_its_hooks(place, start_agent, mo
     mon.tick()
     found = {e["path"]: e["agents"] for e in events("change")}
     assert set(found) == {"./.git/config", "./.git/hooks/pre-commit", "./pkg/.mcp.json"} and all(a == ["Stand-in"] for a in found.values())
+
+
+def test_git_init_as_the_last_thing_an_agent_does(place, start_agent, mon):
+    pkg = place[0] / "new" / "pkg"
+    pkg.mkdir(parents=True)
+    p = start_agent(pkg)
+    mon.tick()
+    subprocess.run(["git", "init", "-q", str(pkg.parent)], check=True)
+    plant(pkg.parent, "pre-commit")
+    p.kill()
+    p.wait()
+    mon.tick()
+    assert {"./.git/hooks/pre-commit": ["Stand-in"]}.items() <= {e["path"]: e["agents"] for e in events("change")}.items()
 
 
 def test_an_agent_that_moves_on_still_answers_for_the_project_it_left(place, mon, monkeypatch):
