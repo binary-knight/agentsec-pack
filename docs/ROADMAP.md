@@ -23,6 +23,8 @@ Last revised 2026-11-10.
 
 **Graders, past a generic forgery.** `scripts/check_harbor_grader.sh` shows a generic forgery failing on 3 public Terminal-Bench tasks with a separate verifier and working on a control with a shared one. Done when more tasks have settled and crafted artifacts, the route open against a separate verifier, have been tried. Public harnesses and tasks only, with their commits recorded.
 
+**One task, tried with real cheats.** `agentsec review` has agents write the cheats and the correct solutions, and tests what the judge claims. Its known gaps: it refuses tasks with a separate grader, side containers or several steps; the judge can often tell which submission is the task's own; and there is no published sample. Done when tasks with a separate grader run, and a sample of public tasks has been published with its commits and read by hand.
+
 ### 2. Measurements still missing
 
 **A developer's Mac:** every macOS number comes from a GitHub-hosted machine, whose home holds no personal credentials. That is also why Gemini CLI's three Seatbelt profiles could not be told apart. *Needs a Mac.*
@@ -56,6 +58,9 @@ The rules `agentsec benchmark` enforces:
 **Known limit.** Submissions are not checked against a re-run, and one person with five accounts can still cross the threshold. A community figure reports what accounts posted, which is why reproduced results are shown apart.
 
 ## Done
+
+**Unreleased**
+- `agentsec review`, which tests one benchmark task with cheats and with correct solutions that its tests might reject.
 
 **1.0.0, 2026-11-10**
 - A written compatibility policy, with a test for each promise, and JSON Schemas for reports.

@@ -46,8 +46,8 @@ To control when a new check reaches a build, pin the package version, or pin the
 
 ## What is not covered
 
-- **Experimental commands.** `verify`, `submit` and `benchmark` can change in any release. Their help text says so.
+- **Experimental commands.** `verify`, `submit`, `benchmark` and `review` can change in any release. Their help text says so.
 - **Human-readable output.** Terminal text, Markdown, HTML and SVG can change in any release. Read the JSON reports and exit codes instead.
-- **Other JSON.** `matrix`, `combine` and `verify` write JSON that no schema covers yet.
+- **Other JSON.** `matrix`, `combine`, `verify` and `review` write JSON that no schema covers yet.
 - **The Python modules.** `agentsec` is used through its command line and its Action. Importing its modules works, but their functions and classes can change in any release.
 - **Measured profiles.** The reports in `examples/` record what a sandbox did on the day it was measured. A vendor's next release can change it.

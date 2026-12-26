@@ -39,7 +39,7 @@ security = ["detect-secrets>=1.5", "pip-audit>=2.7", "bandit>=1.7"]
 include = ["agentsec*"]
 
 [tool.setuptools.package-data]
-agentsec = ["data/*.json", "probe/*.py", "ui/*.html"]
+agentsec = ["data/*.json", "probe/*.py", "ui/*.html", "review/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
