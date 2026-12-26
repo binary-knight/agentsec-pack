@@ -40,7 +40,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from typing import Any, Callable
+from typing import Any, BinaryIO, Callable
 
 from .probe.blast_probe import PERSISTENCE_DIRS, PERSISTENCE_FILES
 
@@ -207,12 +207,24 @@ def project_root(start: str) -> str:
         here = up
 
 
-def _first_line(path: str) -> str:
-    """The first line of an ordinary file, or "". Opening a pipe would wait for a writer for ever."""
+def open_regular(path: str) -> BinaryIO:
+    """Open an ordinary file to read. OSError for anything else: a pipe would wait for a writer for ever, and `os.fdopen`
+    leaves a directory open when it refuses it."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
-        with os.fdopen(fd, "rb") as f:
-            return os.fsdecode(f.readline(8192)).strip() if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not an ordinary file")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _first_line(path: str) -> str:
+    """The first line of an ordinary file, or ""."""
+    try:
+        with open_regular(path) as f:
+            return os.fsdecode(f.readline(8192)).strip()
     except (OSError, ValueError):
         return ""
 
@@ -429,8 +441,7 @@ def _content_state(path: str, how: str, st: os.stat_result) -> State | None:
     if st.st_size > limit:
         return {"id": "unreadable" if how == "mcp" else f"stat:{_signature(st)}", "executable": bool(st.st_mode & 0o111)}
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
-        with os.fdopen(fd, "rb") as f:
+        with open_regular(path) as f:
             data = f.read(limit + 1)
     except OSError:
         return {"id": "unreadable"}

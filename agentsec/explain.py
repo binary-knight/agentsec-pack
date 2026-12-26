@@ -43,6 +43,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .watch import open_regular
+
 WINDOW = 600            # seconds before a change in which a call can explain it
 READS_BEFORE = 600      # seconds before that call from which outside reading is reported
 SOON = 60               # seconds after a call in which a change is still taken as the one it made
@@ -237,12 +239,8 @@ _MARKS = {"Claude Code": (b'"tool_use"', b'"server_tool_use"', b'"origin"', b'"t
 
 def _read_tail(path: str, size: int) -> tuple[list[bytes], bool]:
     """The last whole lines of a file, and whether that is all of it."""
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
-    with os.fdopen(fd, "rb") as f:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            return [], True
-        start = max(0, st.st_size - size)
+    with open_regular(path) as f:
+        start = max(0, os.fstat(f.fileno()).st_size - size)
         f.seek(start)
         lines = f.read(size + (1 << 20)).split(b"\n")
     return (lines[1:] if start else lines), start == 0
@@ -485,10 +483,7 @@ def _tool_wrote(call: Call, change: dict[str, Any], path: str) -> bool:
 def _fresh_lines(change: dict[str, Any], path: str) -> list[str]:
     """The new lines of the file, without those that are only brackets. Empty when it cannot tell."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)      # opening a pipe would wait for a writer for ever
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                return []
+        with open_regular(path) as f:
             lines = f.read(MAX_WRITTEN * 5).decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
     except (OSError, ValueError):
         return []

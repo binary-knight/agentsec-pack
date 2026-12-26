@@ -343,6 +343,7 @@ class Monitor:
         now = time.monotonic()
         for key in [k for k in self._unchecked if k[0] == where and k[1] not in reasons]:
             del self._unchecked[key]
+        rows = []
         for name, reason in reasons.items():
             since, told = self._unchecked.setdefault((where, name), (now, False))
             # A file is often unreadable for a moment, while it is being written.
@@ -350,8 +351,10 @@ class Monitor:
                 continue
             self._unchecked[(where, name)] = (since, True)
             self.log.write("not-checked", project=root, path=name, reason=reason, first=first)
-            if not first:
-                self._say("agentsec: something is no longer checked", f"{w.show(name)}: {reason}" + (f"\nin {w.show(root)}" if root else ""))
+            rows.append(f"{w.show(name)}: {reason}")
+        if rows and not first:
+            more = [f"and {len(rows) - 3} more"] if len(rows) > 3 else []
+            self._say("agentsec: something is no longer checked", "\n".join([*rows[:3], *more, *([f"in {w.show(root)}"] if root else [])]))
 
     def _look(self, where: str, place: Place, root: str | None) -> list[dict[str, Any]]:
         """The changes in one place. What an agent wrote there must not be able to end the monitor."""

@@ -548,3 +548,36 @@ def test_git_init_in_the_project_does_not_list_the_samples(place, start_agent, m
     (repo / ".git/hooks/pre-commit.sample").write_text("x")
     mon.tick()
     assert paths() == ["./.git/config"]
+
+
+def test_nothing_is_left_open(place, start_agent):
+    """It runs for weeks, and a process may only have so many files open."""
+    (place[0] / ".claude/projects/p").mkdir(parents=True)
+    (place[0] / ".claude/projects/p/folder.jsonl").mkdir()
+    (place[0] / ".claude/projects/p/s.jsonl").write_text("{}\n")
+    one = m.Monitor(desktop=False)
+    start_agent()
+    start_agent(place[0])
+    one.start()
+    one.tick()
+    before = len(os.listdir("/proc/self/fd"))
+    for i in range(6):
+        plant(place[1], f"hook{i}")
+        (place[0] / ".bashrc").write_text(f"alias a={i}\n")
+        os.mkfifo(place[1] / f".git/hooks/pipe{i}")
+        one.tick()
+    one._explain_waiting(time.monotonic(), final=True)
+    after = len(os.listdir("/proc/self/fd"))
+    one.log.close()
+    assert after == before
+
+
+def test_many_folders_that_cannot_be_read_are_one_notice(place, start_agent, mon, monkeypatch, capsys):
+    start_agent()
+    mon.tick()
+    monkeypatch.setattr(w, "_tree", lambda root, cache: ({}, "a directory could not be read"))
+    mon.projects[str(place[1])].changes()
+    capsys.readouterr()
+    mon._look(str(place[1]), mon.projects[str(place[1])], str(place[1]))
+    out = capsys.readouterr().out
+    assert out.count("no longer checked") == 1 and " more" in out and len(events("not-checked")) > 3
