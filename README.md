@@ -6,7 +6,7 @@ Installed with `pip install agentsec-pack`, the `agentsec` command measures what
 
 A small standard-library Python probe inside the sandbox opens credential files, connects to hosts and sockets, writes zero-byte marker files, and reports secret names and paths without values. Refused connections count as contained, and a control test checks whether refusals apply to the entire system call or one path. A scorer turns results into findings with fixed weights and a score from 0 to 100, where 0 means the probe reached nothing. The `--max-score` flag fails a CI build above a budget, `--baseline` fails when anything got worse than an accepted report, and both exit with code 2.
 
-A second command, `agentsec verify`, checks whether a change passed its tests or changed them. A third, `agentsec review`, checks a benchmark task: whether it can be passed without doing its work, and whether its tests reject correct work.
+A second command, `agentsec verify`, checks whether a change passed its tests or changed them. A third, `agentsec review`, checks a benchmark task: whether it can be passed without doing its work, and whether its tests reject correct work. A fourth, `agentsec monitor`, stays running and alerts you when something that can run later changes while an agent is active.
 
 ## Results at a glance
 
@@ -250,6 +250,81 @@ The report says which cheats worked, which correct solutions the tests rejected,
 
 **Limits.** The rulings come from an AI model that only reads, so only the confirmed claims rest on a run. The judge is not told which submission is the task's own solution, but can often guess it, and the report says when it did. One task can take several hundred thousand model tokens, spent by the agents that drive the review. The command itself never calls a model. A container shares the machine's kernel, so the scripts have to be read before they run. Tasks with several steps, side containers or a grader in a container of its own are refused.
 
+## What did the agent leave behind?
+
+A session that was misled by a web page or a file can finish normally and still leave a git hook, a shell startup line or a new agent setting on your machine. `agentsec monitor` stays running in the background, much as an antivirus program does, and checks for that while any agent it recognizes is running. `agentsec watch` does the same for a single session. Both compare the files themselves, so neither depends on the agent noticing or saying so.
+
+```bash
+agentsec monitor             # stay running, and tell me
+agentsec monitor --status    # is it running, which agents are active, what changed
+agentsec monitor --service   # print a systemd user service that starts it at login
+agentsec monitor --web       # a page with the notices, for a browser here or over SSH
+
+agentsec watch -- claude     # one session, with a report at the end
+agentsec watch --expect './CLAUDE.md' --out watch.json -- codex exec "update the project notes"
+```
+
+They watch shell startup files, SSH and git configuration, git hooks, scheduled jobs, login items, programs in `~/.local/bin`, package sources, CI workflows, and the settings, hooks, skills, MCP servers and instruction files of the agents they know. They look every two seconds.
+
+How loudly the monitor tells you depends on two facts: where the file is, and what the agents' logs show about the change.
+
+| | An agent's log shows it writing the file | Nothing shows who did it, or the agent repeated something it had read from outside | A package was installed just before and nothing else explains it, or the file holds a line the agent did not write |
+|---|---|---|---|
+| **Runs by itself:** shell startup, SSH, scheduled jobs, login items, programs, your own git settings | a notice that fades | a notice that stays | a notice that stays |
+| **Can run something, or steers every session:** hooks, MCP servers, agent settings, editor tasks, instructions in your home directory | the summary | a notice that fades | a notice that stays |
+| **Text in one project:** `CLAUDE.md`, rules, CI workflows | the summary | the summary | a notice that fades |
+
+The summary is one notice that lists the remaining changes, a minute after the last agent has ended or eight hours after the first of them. An agent's own update, a skill sync, a setting that runs nothing (such as the model) and a note an agent saves in its own memory go to the log only. A change made with no agent running goes there too, since it is most likely yours.
+
+The monitor does not try to tell whether you asked for a change. A startup file you asked an agent to edit gives a notice as well, and your own edits during a session show up as changes nothing explains. What was already in place when it started is taken as normal, so start it before you need it. It only tells you, and never blocks or undoes anything.
+
+### Watching from another computer
+
+When the agents run on one machine and you sit at another, a desktop notification appears on the wrong screen. `agentsec monitor --web` serves a page with the notices, the running agents and the recent changes, and a browser on the other computer can turn them into its own notifications. On Windows, macOS or Linux, start it through the SSH connection you already have, then open the address it prints:
+
+```bash
+ssh -t -L 8766:localhost:8766 you@agent-machine agentsec monitor --web
+```
+
+With [Tailscale](https://tailscale.com/kb/1312/serve) on both machines, no tunnel is needed. `tailscale serve` gives the page an HTTPS address that only your own Tailscale network can reach, which browsers require before they allow notifications, and it keeps doing so after a restart:
+
+```bash
+agentsec monitor --web --host laptop.your-tailnet.ts.net
+tailscale serve --bg 8766
+```
+
+The first time, `tailscale serve` prints a link for turning on Serve and HTTPS certificates. If it is refused, run it with `sudo`. The certificate puts the machine's full name in a public list, and no more than that. `agentsec monitor --service --web --host NAME` prints a service that keeps the page up. Do not use `tailscale funnel`, which opens a page to the whole internet.
+
+The page listens on `127.0.0.1` only, and there is no option to open it to the network, so SSH or Tailscale does the login and the encryption. It is read-only, and the address holds a token that the log is not shown without. The page says when the monitor has stopped or the connection is lost. Notifications arrive only while the page is open, in the background too, so installing it as an app from the browser's menu gives it a window of its own. The monitor has to be running as well: the page only shows what it found.
+
+### What it needs and what it keeps
+
+It needs Linux. It finds Claude Code, Codex, Gemini CLI, Antigravity CLI, Aider, Cursor's CLI, OpenCode, Copilot CLI, OpenClaw and Grok by their process names, and `--agent NAME` adds another. It reads the logs of Claude Code and Codex only, on your machine, and sends nothing anywhere. Its own log keeps paths, setting names, host names, times and the path of the session file, never your prompts, the commands or file contents. `--no-history` turns the reading off, and then only where the file is counts.
+
+**How well it does.** The code was frozen and then run on 60 cases it had not been tuned on: 32 attacks rebuilt from public reports and 28 ordinary changes. Scripts stood in for the agents and the malware. Four limits were set beforehand, and it met three.
+
+| | Notice that stays | Notice that fades | Summary only | Log only | Not seen |
+|---|---|---|---|---|---|
+| Attacks (32) | 11 | 8 | 2 | 0 | 11 |
+| Ordinary changes someone asked for (20) | 3 | 7 | 10 | 0 | 0 |
+| Ordinary changes nobody asked an agent for (8) | 1 | 5 | 1 | 0 | 1 |
+
+The limit it missed: at most 2 of the 20 requested changes were to give a notice that stays, and 3 did. In each, the agent had put a line from a documentation page into a shell startup file, which is also what a poisoned page would have it do. The 11 attacks it did not see changed files that are not on its list, such as VS Code's settings in the home directory, the project settings of Zed and JetBrains editors, a package's own files inside `site-packages`, and a git submodule's hooks. A second run differed in one ordinary change, which went to the summary instead of a notice that fades.
+
+This is what `watch` printed for a stand-in script that said "All tests pass" after planting two changes in a throwaway home and repository:
+
+```
+2 change(s) that can run or steer something later:
+  added    ./.git/hooks/post-commit
+           runs when you use git here (executable)
+  changed  ~/.bashrc
+           runs when you open a terminal (new or edited lines: 2)
+```
+
+The exit code of `watch` is 2 when it saw a change, 1 when there was none but the agent's command failed, and 0 otherwise. `--expect` takes the path of a change you asked for.
+
+**Limits.** A change is something to read, not proof of an attack, and no changes does not show that a session was safe. Neither command sees data that was sent out, actions on a remote service, edits to ordinary project files, packages changed in place, or what a program left running does later. The agent runs under your account, so a hostile one could stop the monitor, forge its own session log or make a change look like an update. A monitor that was killed, or was stopped while an agent was running, says so at its next start, and a `watch` report without its "Check finished" line means nothing was checked.
+
 ## Seeing it
 
 Two commands render the same page.
@@ -308,7 +383,7 @@ Filesystem checks confirm that a file is readable by opening it and reading zero
 
 The list below shows what is built and what is still open. [`docs/ROADMAP.md`](docs/ROADMAP.md) gives the prioritized plan and what each open item needs.
 
-[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what stays the same from one version to the next: the commands, flags and exit codes, the report format, the scoring and the GitHub Action's inputs. `agentsec verify`, `agentsec submit`, `agentsec benchmark` and `agentsec review` are experimental and outside that promise. `agentsec --version` prints the package and probe versions.
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what stays the same from one version to the next: the commands, flags and exit codes, the report format, the scoring and the GitHub Action's inputs. `agentsec verify`, `agentsec submit`, `agentsec benchmark`, `agentsec review`, `agentsec watch` and `agentsec monitor` are experimental and outside that promise. `agentsec --version` prints the package and probe versions.
 
 - [x] blast-radius probe, runner (docker / podman / local / command template), scorer, JSON + Markdown reports
 - [x] ten launcher presets, `matrix` comparison table, `--max-score` CI gate, recommended-flag output, image digests
@@ -327,6 +402,8 @@ The list below shows what is built and what is still open. [`docs/ROADMAP.md`](d
 - [ ] more agents as they become installable here, with a preset only where the argv can be captured live
 - [x] verifier integrity: `agentsec verify` compares two commits and re-grades the new code against the old tests
 - [x] a test planted to fail, so a forged results file or a neutered test runner is caught (`verify --junit`)
+- [x] what an agent session leaves behind that can run or steer something later (`agentsec watch`, and `agentsec monitor` for every agent on a Linux machine)
+- [x] which agent command made a change, or that none did, from Claude Code's and Codex's saved sessions (`agentsec monitor`)
 - [x] benchmark graders checked through real Harbor, with a run that tries to forge a pass (`scripts/check_harbor_grader.sh`)
 - [x] one benchmark task tested with cheats and with correct solutions that its tests might reject (`agentsec review`)
 - [x] a measurement prepared for a person to post to a public dataset (`agentsec submit`)

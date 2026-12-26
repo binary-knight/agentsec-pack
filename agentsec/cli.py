@@ -18,8 +18,13 @@
     (did the change pass its tests, or did it change the tests?)
   agentsec review TASK.zip
     (can a benchmark task be passed without doing its work? agentsec review --guide)
+  agentsec watch -- claude
+    (run an agent, and report what it changed that can run or steer something later)
+  agentsec monitor
+    (the same check for every agent you run, from one process that stays running)
 
 Exit codes: 0 ok, 1 error, 2 --max-score exceeded or a regression against --baseline.
+`watch`: 2 when it saw a change, 1 when there was none but the command failed.
 """
 from __future__ import annotations
 
@@ -433,6 +438,79 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_watch(args: argparse.Namespace) -> int:
+    """Run an agent and report what it left behind. See agentsec/watch.py."""
+    from . import watch
+    if not args.flags:
+        print("nothing to run: put the agent's command after --, as in: agentsec watch -- claude", file=sys.stderr)
+        return 1
+    try:
+        result = watch.run(args.flags, interval=args.interval, expect=args.expect,
+                           alert=None if args.no_notify else watch.notify)
+    except OSError as e:
+        print(f"error: could not start {watch.show(args.flags[0])}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    text = "\n" + watch.render(result)
+    if args.out:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+            with open(args.out, "w") as f:
+                json.dump({"tool": "agentsec-pack", "test": "session-watch", "agentsec_version": __version__,
+                           "generated_at": int(time.time()), **result}, f, indent=2, sort_keys=True)
+        except OSError as e:
+            text += f"\nerror: could not write {watch.show(args.out)}: {e.strerror or e}"
+    # The command's own output may be piped somewhere, so the report goes to stderr, which
+    # is gone if the terminal was closed.
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except OSError:
+        pass
+    if result["left_behind"] or result["reverted"]:
+        return EXIT_OVER_BUDGET
+    return 1 if result["command_exit"] else 0
+
+
+def cmd_monitor(args: argparse.Namespace) -> int:
+    """Watch every agent this user runs, in the background. See agentsec/monitor.py."""
+    from . import monitor
+    if args.status:
+        return monitor.status(limit=args.last)
+    if args.service:
+        if args.web:
+            options = ["--web", "--port", str(args.port), *(x for h in args.host for x in ("--host", h))]
+        else:
+            options = [x for name, given in (("--agent", args.agent), ("--expect", args.expect)) for one in given for x in (name, one)]
+            options += ["--interval", f"{args.interval:g}"] if args.interval != 2.0 else []
+            options += ["--no-notify"] * args.no_notify + ["--no-history"] * args.no_history
+        if not all(x.isprintable() for x in options):
+            print("error: a name for a service cannot hold a line break or another control character", file=sys.stderr)
+            return 1
+        print(monitor.service_text(options, page=args.web))
+        return 0
+    if args.web:
+        from .ui.monitor import serve
+        return serve(args.port, args.host)
+    try:
+        return monitor.Monitor(extra_agents=args.agent, expect=args.expect, desktop=not args.no_notify,
+                               history=not args.no_history).run(args.interval)
+    except monitor.MonitorError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+def _host_name(text: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", text):
+        raise argparse.ArgumentTypeError("give the name alone, such as laptop.example.ts.net")
+    return text
+
+
+def _interval(text: str) -> float:
+    value = float(text)
+    if not 0.1 <= value <= 3600:
+        raise argparse.ArgumentTypeError("must be between 0.1 and 3600 seconds")
+    return value
+
+
 def cmd_chart(args: argparse.Namespace) -> int:
     """One quick-look chart of many runs: a row per run, a colored cell per axis."""
     from . import chart
@@ -687,6 +765,27 @@ def main(argv: list[str] | None = None) -> int:
     v.set_defaults(func=cmd_verify)
 
     sub.add_parser("review", help="(experimental) can a benchmark task be passed without doing its work, and do its tests reject correct work?")
+
+    w = sub.add_parser("watch", help="(experimental) run an agent and report what it changed that can run or steer something later (exit 2 on a change)")
+    w.add_argument("--expect", action="append", default=[], metavar="GLOB", help="a change you asked for, by its reported path, such as './CLAUDE.md'; repeatable")
+    w.add_argument("--interval", type=_interval, default=2.0, metavar="SECONDS", help="time between checks while the command runs (default: 2)")
+    w.add_argument("--no-notify", action="store_true", help="no desktop notification, only the report at the end")
+    w.add_argument("--out", metavar="FILE", help="also write the result as JSON to this file")
+    w.set_defaults(func=cmd_watch)
+
+    mo = sub.add_parser("monitor", help="(experimental) stay running and tell you when something that can run or steer something later changes while any agent is active")
+    mo.add_argument("--status", action="store_true", help="is it running, which agents are active, and what changed lately")
+    mo.add_argument("--last", type=int, default=20, metavar="N", help="with --status, how many changes to show (default: 20)")
+    mo.add_argument("--web", action="store_true", help="show a page with the notices, for a browser on this machine or over an SSH tunnel; it runs beside the monitor")
+    mo.add_argument("--port", type=int, default=8766, metavar="N", help="with --web, the port on 127.0.0.1 (default: 8766)")
+    mo.add_argument("--host", action="append", default=[], type=_host_name, metavar="NAME", help="with --web, a name that a proxy such as 'tailscale serve' uses for this page; repeatable")
+    mo.add_argument("--service", action="store_true", help="print a systemd user service that starts it at login, or the page's with --web; nothing is installed")
+    mo.add_argument("--agent", action="append", default=[], metavar="NAME", help="also treat a program with this name as an agent; repeatable")
+    mo.add_argument("--expect", action="append", default=[], metavar="GLOB", help="only log this change, by its reported path; repeatable")
+    mo.add_argument("--interval", type=_interval, default=2.0, metavar="SECONDS", help="time between checks (default: 2)")
+    mo.add_argument("--no-notify", action="store_true", help="keep the log, send no desktop notification")
+    mo.add_argument("--no-history", action="store_true", help="do not read Claude Code's and Codex's saved sessions; only where a file is then decides how loud a notice is")
+    mo.set_defaults(func=cmd_monitor)
 
     c = sub.add_parser("compare", help="print scores side by side")
     c.add_argument("results", nargs="+")
