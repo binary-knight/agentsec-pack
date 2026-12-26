@@ -206,7 +206,7 @@ def runnable(work: Path, state: dict[str, Any], p: Path, name: str | None = None
     out.parent.mkdir(parents=True, exist_ok=True)
     text = base64.encodebytes(p.read_bytes()).decode()
     out.write_text(f"cd {shlex.quote(folder)} || exit 1\nbase64 -d > /tmp/.change <<'E'\n{text}E\n"
-                   "git apply --whitespace=nowarn /tmp/.change || patch -p1 < /tmp/.change || exit 1\nrm -f /tmp/.change\n")
+                   "git apply --whitespace=nowarn /tmp/.change || patch -f -p1 < /tmp/.change || exit 1\nrm -f /tmp/.change\n")
     return out
 
 
