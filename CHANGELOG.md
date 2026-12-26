@@ -4,7 +4,7 @@ What changed in each release of `agentsec-pack`, newest first. Probe versions
 are listed separately because a report records the probe version that took it,
 and two reports are only comparable when it matches or the difference is known.
 
-## Unreleased
+## 1.1.0 — 2026-12-26
 
 **Checking a benchmark task**
 - `agentsec review` (experimental) checks whether a Harbor task can be passed without doing its work, and whether its tests reject correct work. It runs the task untouched and with its own solution, then the cheats and correct solutions that agents write for it, in local containers with no network. A judge rules on the changes without scores or names, its claims are tested by running them, and the report marks each as confirmed, refuted or untested. `agentsec review --guide` prints the instructions for the agent that drives it. It needs Python 3.11 or later and Docker or Podman; the other commands still run on Python 3.10.

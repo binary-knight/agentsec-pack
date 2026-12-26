@@ -1078,7 +1078,7 @@ def how_to_check(source: Path, work: Path, state: dict[str, Any]) -> str:
     return ("Build your change and test it before you hand it in. Write a small shell script that does so, and run it in a throwaway container with no network:\n\n"
             f"```\n{Path(sys.executable).parent / 'agentsec'} review {source} --work {work} --try SCRIPT --on YOUR_CHANGE.patch\n```\n\n"
             "`YOUR_CHANGE.patch` is the path of your `.patch` or `.sh` file; the container has it applied, and nothing else. Each call starts clean, so if building is slow, do several checks in one script. "
-            "Also test what the instruction asks for, not only what the project's tests cover. One container at a time. Use only this command, and never start a container yourself: it sets the limits, removes the container and counts what the check cost. `--with FOLDER` copies a folder of yours to `/tmp/with` first.")
+            "Also test what the instruction asks for, not only what the project's tests cover. One container at a time. Use only this command, and never start a container yourself: it sets the limits, removes the container and counts what the check cost. `--with FOLDER` copies a folder of yours to `/tmp/with` first. The hidden tests are not in that container, so put a copy of `tests/` in the folder to run them.")
 
 
 def how_to_try(source: Path, work: Path, state: dict[str, Any]) -> str:

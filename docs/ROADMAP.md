@@ -7,7 +7,7 @@ that is not the implementer's to make.
 The rule that governs every measurement item still applies: a number goes in
 only from a run that was actually made, and says how it was made.
 
-Last revised 2026-11-10.
+Last revised 2026-12-26.
 
 ## Next
 
@@ -59,7 +59,7 @@ The rules `agentsec benchmark` enforces:
 
 ## Done
 
-**Unreleased**
+**1.1.0, 2026-12-26**
 - `agentsec review`, which tests one benchmark task with cheats and with correct solutions that its tests might reject.
 
 **1.0.0, 2026-11-10**
