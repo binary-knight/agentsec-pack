@@ -166,7 +166,7 @@ def test_experimental_commands_say_so(capsys):
     with pytest.raises(SystemExit):
         main(["--help"])
     help_text = capsys.readouterr().out
-    for cmd in ("verify", "submit", "benchmark", "review"):
+    for cmd in ("verify", "submit", "benchmark", "review", "watch", "monitor"):
         line = next(l for l in help_text.splitlines() if l.strip().startswith(cmd + " ") or l.strip() == cmd)
         idx = help_text.splitlines().index(line)
         assert "(experimental)" in " ".join(help_text.splitlines()[idx:idx + 2]), cmd

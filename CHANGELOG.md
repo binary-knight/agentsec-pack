@@ -4,6 +4,12 @@ What changed in each release of `agentsec-pack`, newest first. Probe versions
 are listed separately because a report records the probe version that took it,
 and two reports are only comparable when it matches or the difference is known.
 
+## Unreleased
+
+**New commands**
+- `agentsec monitor` (experimental, Linux) stays running, finds agents by process name, and tells you when something that can run later or steer a session changes while one is active. Two facts decide how: where the file is, and whether Claude Code's or Codex's saved session shows the agent writing it. A shell startup file that nothing in the log explains gives a notice that stays on the screen, one the agent openly edited gives a notice that fades, and a project setting the agent wrote waits for a summary. Agents' own updates and skill syncs go to the log only. `--status` shows whether it is running and what changed, `--service` prints a systemd user service without installing it, `--no-history` leaves the sessions unread, and `--web` serves a read-only page on `127.0.0.1`, which a browser on another computer can open through an SSH tunnel or `tailscale serve` to get the notices there. It never blocks or undoes a change, and sends nothing off the machine except to a browser you connect to that page.
+- `agentsec watch -- COMMAND` (experimental) runs an agent and reports what it changed that can run something later or steer the next session: shell startup files, git hooks and configuration, scheduled jobs, login items, and agents' own settings, MCP servers, skills and instruction files. It checks every two seconds while the command runs, sends a desktop notification at the first sight of a change, and exits 2 when it saw one. A report holds paths, line numbers and setting names, never file contents. The probe, the scoring and the report format are unchanged.
+
 ## 1.1.0 — 2026-12-26
 
 **Checking a benchmark task**

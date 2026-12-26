@@ -34,6 +34,21 @@ The parts of this project that touch a trust boundary:
   checked. Anything in that repository that can change the verdict, hide a file from
   the check, or write outside the temporary tree is in scope. The limit stated in the
   module, that a change can forge the test runner's own result, is known.
+* **`agentsec/watch.py`** and **`agentsec/monitor.py`**: the files it reads and their names are written by the
+  agent being watched. Anything there that hides a change from the report, stops
+  the final check, reaches the terminal unescaped, or puts the contents of a file
+  in the report is in scope. The watched agent has the user's own account and can
+  kill the watcher; that is known.
+* **`agentsec/explain.py`**: it reads agents' saved sessions, which hold prompts and
+  code. Anything that puts a prompt, a command, a file's contents or a full URL in the
+  log or a notification, sends any of it off the machine, or stalls the monitor is in
+  scope. So is a change to a file that runs by itself that ends up in the log alone,
+  other than by looking like an agent's own update, which is known. An agent forging
+  its own session file is known too.
+* **`agentsec/ui/monitor.py`** and **`monitor.html`**: the page of `agentsec monitor --web`. Its
+  threat model is written at the top of the file. Reading the log without the token, reaching
+  the page under another host name, making it do anything but read, or text from the log
+  running as code in the browser is in scope.
 * **`agentsec/redact.py`** — anything `--redact` fails to remove that identifies
   an operator or a machine.
 * **`agentsec/runner.py`** — argument handling that lets a crafted image name,
