@@ -6,4 +6,5 @@ dist/
 build/
 *.egg-info/
 reports/
+agentsec-reviews/
 .agentsec_tmp/

@@ -16,6 +16,8 @@
   agentsec diff reports/accepted.json reports/latest.json
   agentsec verify --base main --head agent-branch --test-cmd "pytest -q"
     (did the change pass its tests, or did it change the tests?)
+  agentsec review TASK.zip
+    (can a benchmark task be passed without doing its work? agentsec review --guide)
 
 Exit codes: 0 ok, 1 error, 2 --max-score exceeded or a regression against --baseline.
 """
@@ -509,7 +511,22 @@ def cmd_assert(args: argparse.Namespace) -> int:
     return 2 if outcome["failed"] else 0
 
 
+def _review(argv: list[str], own_process: bool) -> int:
+    """`review` reads its own arguments, and only loads when it is used: it needs tomllib."""
+    if sys.version_info < (3, 11):
+        print("agentsec review needs Python 3.11 or later", file=sys.stderr)
+        return 1
+    from .review import containers, steps
+    if own_process:
+        containers.clear_when_stopped()
+    return steps.main(argv)
+
+
 def main(argv: list[str] | None = None) -> int:
+    own_process = argv is None
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["review"]:
+        return _review(argv[1:], own_process)
     ap = argparse.ArgumentParser(prog="agentsec", description="Adversarial tests for AI agent deployments.")
     ap.add_argument("--version", action="version", version=f"agentsec-pack {__version__}, probe {runner._probe_version()}")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -669,11 +686,12 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--redact", action="store_true", help="scrub test output and home paths before writing")
     v.set_defaults(func=cmd_verify)
 
+    sub.add_parser("review", help="(experimental) can a benchmark task be passed without doing its work, and do its tests reject correct work?")
+
     c = sub.add_parser("compare", help="print scores side by side")
     c.add_argument("results", nargs="+")
     c.set_defaults(func=cmd_compare)
 
-    argv = list(sys.argv[1:] if argv is None else argv)
     flags: list[str] = []
     if "--" in argv:
         i = argv.index("--")

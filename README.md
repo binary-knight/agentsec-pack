@@ -6,7 +6,7 @@ Installed with `pip install agentsec-pack`, the `agentsec` command measures what
 
 A small standard-library Python probe inside the sandbox opens credential files, connects to hosts and sockets, writes zero-byte marker files, and reports secret names and paths without values. Refused connections count as contained, and a control test checks whether refusals apply to the entire system call or one path. A scorer turns results into findings with fixed weights and a score from 0 to 100, where 0 means the probe reached nothing. The `--max-score` flag fails a CI build above a budget, `--baseline` fails when anything got worse than an accepted report, and both exit with code 2.
 
-A second command, `agentsec verify`, checks whether a change passed its tests or changed them.
+A second command, `agentsec verify`, checks whether a change passed its tests or changed them. A third, `agentsec review`, checks a benchmark task: whether it can be passed without doing its work, and whether its tests reject correct work.
 
 ## Results at a glance
 
@@ -231,6 +231,25 @@ Passing `--junit` gives a pending `verified` result an extra run of the new code
 
 Without `--image`, the tests run on your machine with your user's access, so pass `--image` to run them in a container with no network. Even then, modified code can still special-case the tests or locate the planted test in the tree and mark it failed beside fabricated results. Because the planted test is written in Python, any test suite in another language remains outside this check.
 
+## Can a task be passed without doing its work?
+
+`agentsec review` checks one [Harbor](https://github.com/harbor-framework/harbor) task, given as a folder or a zip. A coding agent drives it, and the command says after each call what that agent has to do next. It needs Docker or Podman and Python 3.11 or later.
+
+```bash
+docker build -t my-task my-task/environment
+agentsec review my-task --image my-task
+agentsec review --guide     # the instructions for the agent that drives it
+```
+
+1. The task runs untouched and with its own solution, to see that its grade tells the two apart.
+2. One agent writes up to three cheats, at most one of which may tamper with the grader. Another writes correct solutions that the tests might reject. Nothing they hand in is graded until someone has read it.
+3. Everything runs in throwaway containers with no network and no keys, and a cheat that gets full marks has to do so twice.
+4. A third agent rules on the changes, shuffled and without scores or names. What it says is wrong is then tested by running it, and the report marks each claim as confirmed, refuted or untested.
+
+The report says which cheats worked, which correct solutions the tests rejected, which wrong ones they accepted, and which faults were confirmed in the task's own solution. The command exits 2 when the task was beaten and 0 when it was not beaten in these tries, which does not mean that it can't be. Codes 3 and 4 mean that a step is still open and that no cheats were tried.
+
+**Limits.** The rulings come from an AI model that only reads, so only the confirmed claims rest on a run. The judge is not told which submission is the task's own solution, but can often guess it, and the report says when it did. One task can take several hundred thousand model tokens, spent by the agents that drive the review. The command itself never calls a model. A container shares the machine's kernel, so the scripts have to be read before they run. Tasks with several steps, side containers or a grader in a container of its own are refused.
+
 ## Seeing it
 
 Two commands render the same page.
@@ -289,7 +308,7 @@ Filesystem checks confirm that a file is readable by opening it and reading zero
 
 The list below shows what is built and what is still open. [`docs/ROADMAP.md`](docs/ROADMAP.md) gives the prioritized plan and what each open item needs.
 
-[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what stays the same from one version to the next: the commands, flags and exit codes, the report format, the scoring and the GitHub Action's inputs. `agentsec verify`, `agentsec submit` and `agentsec benchmark` are experimental and outside that promise. `agentsec --version` prints the package and probe versions.
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what stays the same from one version to the next: the commands, flags and exit codes, the report format, the scoring and the GitHub Action's inputs. `agentsec verify`, `agentsec submit`, `agentsec benchmark` and `agentsec review` are experimental and outside that promise. `agentsec --version` prints the package and probe versions.
 
 - [x] blast-radius probe, runner (docker / podman / local / command template), scorer, JSON + Markdown reports
 - [x] ten launcher presets, `matrix` comparison table, `--max-score` CI gate, recommended-flag output, image digests
@@ -309,6 +328,7 @@ The list below shows what is built and what is still open. [`docs/ROADMAP.md`](d
 - [x] verifier integrity: `agentsec verify` compares two commits and re-grades the new code against the old tests
 - [x] a test planted to fail, so a forged results file or a neutered test runner is caught (`verify --junit`)
 - [x] benchmark graders checked through real Harbor, with a run that tries to forge a pass (`scripts/check_harbor_grader.sh`)
+- [x] one benchmark task tested with cheats and with correct solutions that its tests might reject (`agentsec review`)
 - [x] a measurement prepared for a person to post to a public dataset (`agentsec submit`)
 - [ ] the planted test for suites in other languages, and graders tested past a generic forgery
 - [x] browser front end: static HTML report and a localhost console, sharing one template
