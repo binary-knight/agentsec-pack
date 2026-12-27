@@ -19,6 +19,7 @@ background, but not the answer to a request.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import secrets
@@ -223,6 +224,9 @@ def make_handler(view: View, hosts: list[str] | None = None):
 
         def _send(self, code: int, body: bytes, kind: str) -> None:
             self.send_response(code)
+            if len(body) > 4000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body = gzip.compress(body, 4)
+                self.send_header("Content-Encoding", "gzip")
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Content-Security-Policy", CSP),
                                 ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Cache-Control", "no-store")):
                 self.send_header(name, value)

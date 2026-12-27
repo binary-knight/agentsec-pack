@@ -1,4 +1,5 @@
 """The page of `agentsec monitor --web`: read-only, for this machine or the other end of an SSH tunnel."""
+import gzip
 import http.client
 import json
 import os
@@ -35,7 +36,7 @@ def web(tmp_path, monkeypatch):
         body = r.read().decode()
         c.close()
         return r.status, json.loads(body) if r.getheader("Content-Type") == "application/json" else body, r
-    get.view, get.log = view, log
+    get.view, get.log, get.port = view, log, httpd.server_address[1]
     yield get
     httpd.shutdown()
     httpd.server_close()
@@ -97,6 +98,16 @@ def test_nothing_else_is_served(web, path):
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "OPTIONS"])
 def test_it_only_reads(web, method):
     assert web(method=method)[0] == 501
+
+
+def test_a_long_answer_is_compressed_when_the_browser_can_read_that(web):
+    request = "GET /monitor.css HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: gzip\r\n\r\n".encode()
+    with socket.create_connection(("127.0.0.1", web.port), timeout=10) as c:
+        c.sendall(request)
+        head, _, body = b"".join(iter(lambda: c.recv(65536), b"")).partition(b"\r\n\r\n")
+    plain = web("/monitor.css")[1]
+    assert (gzip.decompress(body).decode() if b"Content-Encoding: gzip" in head else body.decode()) == plain
+    assert (b"Content-Encoding: gzip" in head) == (len(plain) > 4000)
 
 
 def test_an_answer_comes_as_soon_as_there_is_news(web, monkeypatch):
