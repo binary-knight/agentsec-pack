@@ -19,7 +19,8 @@ function el(tag, props, ...kids) {
 const NS = "http://www.w3.org/2000/svg";
 function svg(tag, props, ...kids) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(props || {})) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v); e.append(...kids); return e }
 const count = n => (n ?? 0).toLocaleString();
-const plural = (n, one, many = one + "s") => `${count(n)} ${n === 1 ? one : many}`;
+const unit = (n, one, many = one + "s") => n === 1 ? one : many;
+const plural = (n, one, many = one + "s") => `${count(n)} ${unit(n, one, many)}`;
 const big = n => n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : count(n);
 const bytes = n => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " GB" : n >= 2 ** 20 ? Math.round(n / 2 ** 20) + " MB" : Math.max(n ? 1 : 0, Math.round(n / 1024)) + " KB";
 const long = s => s < 1 ? "<1 s" : s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toFixed(s < 36000 ? 1 : 0) + " h" : Math.round(s / 86400) + " days";
@@ -49,10 +50,10 @@ async function ask(what, args = {}, ms = 60000) {
 }
 
 const sorts = new Map(), expandedTables = new Set();
-function table(columns, rows, { sort, go, limit = 400, key, selected } = {}) {
+function table(columns, rows, { sort, go, limit = 400, key, selected, compact } = {}) {
   const id = columns.map(c => c.name).join("|"), initial = sorts.get(id) || sort;
   let by = initial?.[0], down = initial?.[1] !== "up", expanded = expandedTables.has(id);
-  const box = el("div", "wrap"), sortable = columns.filter(c => c.value);
+  const box = el("div", "wrap" + (compact ? " compact" : "")), sortable = columns.filter(c => c.value);
   // When the columns do not fit the box the table is in, each row becomes a record with labels.
   let shown = 0;
   const fit = () => {
@@ -62,7 +63,7 @@ function table(columns, rows, { sort, go, limit = 400, key, selected } = {}) {
   };
   new ResizeObserver(fit).observe(box);
   const change = (col, reverse, mobile) => {
-    down = reverse ? !down : !!col.num; by = col.name;
+    down = reverse ? !down : !!(col.num || col.desc); by = col.name;
     sorts.set(id, [by, down ? "down" : "up"]); draw();
     box.querySelector(mobile || "th[aria-sort] button")?.focus();
   };
@@ -289,8 +290,8 @@ async function overview() {
   }
   out.push(el("div", "section", el("h2", null, "Running now", el("small", null, plural(l.agents.length, "agent"))), link("live", {}, "Inspect sandboxes")), agentsTable(l.agents, l.note));
   if (o.off) return [...out, off()];
-  out.push(el("h2", null, `Last ${duration()}`), el("div", "figures", [[o.commands, "commands", { kind: "command" }], [o.outside, "outside sandbox", { box: "outside" }], [o.failed, "failed", { kind: "command", result: "failed" }], [o.stopped, "stopped", { result: "stopped" }], [o.edits, "file edits", { kind: "edit" }]]
-    .map(([n, t, a]) => el("div", null, el("b", null, link("activity", a, count(n))), el("span", null, t))), el("div", null, el("b", null, link("network", { blocked: 1 }, count(o.blocked))), el("span", null, "blocked connections"))),
+  out.push(el("h2", null, `Last ${duration()}`), el("div", "figures", [[o.commands, unit(o.commands, "command"), { kind: "command" }], [o.outside, "outside sandbox", { box: "outside" }], [o.failed, "failed", { kind: "command", result: "failed" }], [o.stopped, "stopped", { result: "stopped" }], [o.edits, unit(o.edits, "file edit"), { kind: "edit" }]]
+    .map(([n, t, a]) => el("div", null, el("b", null, link("activity", a, count(n))), el("span", null, t))), el("div", null, el("b", null, link("network", { blocked: 1 }, count(o.blocked))), el("span", null, unit(o.blocked, "blocked connection")))),
     chart(o.chart, undefined, (a, b) => location.hash = address("activity", { kind: "command", since: a, until: b })), el("h2", null, "Projects"),
     table([{ name: "Project", value: r => r.project, show: r => [link("activity", { project: r.project }, folder(r.project)), el("div", "mono muted", place(r.project))] }, { name: "Commands", num: true, value: r => r.commands, show: r => count(r.commands) }, { name: "Sandbox", show: r => share(r.inside, r.outside, r.commands - r.inside - r.outside) },
       { name: "Failed", num: true, value: r => r.failed, show: r => count(r.failed) }, { name: "Stopped", num: true, value: r => r.stopped, show: r => count(r.stopped) }, { name: "Blocked", num: true, value: r => r.blocked, show: r => count(r.blocked) }, { name: "Edits", num: true, value: r => r.edits, show: r => count(r.edits) }], o.projects, { sort: ["Commands"] }));
@@ -303,7 +304,7 @@ const newest = list => list.reduce((best, p) => !best || p.began > best.began + 
 const doing = a => { const own = a.processes.filter(p => !p.agent && p.depth > 0); return newest(own.filter(p => p.asked)) || newest(own.filter(p => p.began > a.began + 60 && !HELPERS.test(p.command))) };
 const STATUS = { busy: "Working", shell: "Running a command", idle: "Waiting", waiting: "Waiting for you" };
 const protection = p => p?.box ? `Sandbox ${p.box}` : p?.known ? "No sandbox visible" : "Sandbox unknown";
-const policy = a => a.policy?.sandbox === "danger-full-access" ? el("strong", "high", "Full access setting") : a.policy?.sandbox && `Setting · ${a.policy.sandbox}`;
+const policy = a => a.policy?.sandbox === "danger-full-access" ? level("high", "Full access setting") : a.policy?.sandbox && `Setting · ${a.policy.sandbox}`;
 const limitText = a => {
   const p = doing(a) || a.itself && a.processes[0], setting = policy(a);
   return [p ? el("span", null, protection(p), p.box && " · " + (a.boxes.find(b => b.id === p.box)?.by || "isolated")) : el("span", "muted", "No command running"), setting && el("span", "setting", setting)];
@@ -325,7 +326,8 @@ async function findingsView(args) {
   const current = args.id ? d.rows.find(f => f.id === args.id) : rows[0];
   const pick = (name, values, label, all) => el("select", { "aria-label": all, onchange: e => set({ [name]: e.target.value, id: "" }) }, el("option", { value: "" }, all), [...new Set([...values, args[name]].filter(Boolean))].sort().map(v => { const o = el("option", { value: v }, label(v)); o.selected = args[name] === v; return o }));
   const title = Object.fromEntries(d.rows.map(f => [f.rule, f.group || f.title]));
-  const bar = el("div", "bar filters", LEVELS.map(l => el("button", { "aria-pressed": String(levels.includes(l)), onclick: () => set({ level: (levels.includes(l) ? levels.filter(k => k !== l) : [...levels, l]).join(",") || "none", id: "" }) }, level(l, `${l[0].toUpperCase() + l.slice(1)} ${count(filtered.filter(f => f.level === l).length)}`))),
+  const picked = !!(args.id && current);
+  const bar = el("div", "bar filters" + (picked ? " hide-narrow" : ""), LEVELS.map(l => el("button", { "aria-pressed": String(levels.includes(l)), onclick: () => set({ level: (levels.includes(l) ? levels.filter(k => k !== l) : [...levels, l]).join(",") || "none", id: "" }) }, level(l, `${l[0].toUpperCase() + l.slice(1)} ${count(filtered.filter(f => f.level === l).length)}`))),
     pick("rule", inRange.map(f => f.rule), r => title[r] || r, "Every kind"), pick("project", inRange.map(f => f.project), folder, "Every project"),
     el("label", null, el("input", { type: "checkbox", checked: !!args.all, onchange: e => set({ all: e.target.checked ? 1 : "", id: "" }) }), "Show handled"),
     Object.keys(keep).length > 0 && link("findings", {}, "Reset filters"));
@@ -333,11 +335,11 @@ async function findingsView(args) {
   const bulk = el("details", "bulk", el("summary", null, `Handle all ${count(pending.length)} open in these results`),
     el("p", null, `Includes ${count(pending.filter(serious).length)} critical or high. Only this browser will remember.`),
     el("button", { onclick: () => mark(pending, true) }, `Confirm handling ${count(pending.length)}`));
-  const list = el("div", null, el("p", "muted", scopeNote),
+  const list = el("div", "list", el("p", "muted", `${plural(rows.length, "matching finding")}. ${scopeNote}`),
     rows.length ? el("div", "queue", rows.map(f => item(f, keep, f === current))) : empty(reading(d) ? "Reading older sessions…" : "No matching findings. Change the filters or time range."),
     pending.length > 1 && bulk);
   const notice = undo && el("div", "bar", undo.text, el("button", { onclick: () => { handled = undo.before; undo = null; save("handled", handled); counts(); show() } }, "Undo"));
-  return [notice, args.id && !current && empty("The linked finding is no longer available. ", link("findings", keep, "Back to results")), el("div", "split" + (args.id && current ? " picked" : ""), el("div", "list", bar, list), current && await finding(current, keep))];
+  return [notice, args.id && !current && empty("The linked finding is no longer available. ", link("findings", keep, "Back to results")), bar, el("div", "split" + (picked ? " picked" : ""), list, current && await finding(current, keep))];
 }
 
 async function finding(f, keep) {
@@ -374,7 +376,8 @@ async function liveView(args) {
   const more = (title, items) => items.length > 0 && el("details", null, el("summary", null, `${title} (${count(items.length)})`), el("ul", "plain mono", items.map(i => el("li", null, i))));
   const box = b => el("div", null, el("h3", null, `Sandbox ${b.id}`, el("small", null, [b.by, plural(b.processes, "program")].filter(Boolean).join(" · "))), el("dl", null,
     el("dt", null, "Network"), el("dd", null, { none: "No direct network. A proxy may still provide access.", own: "A separate network", shared: "The same as the rest of the machine" }[b.network]),
-    el("dt", null, "Files"), el("dd", null, b.files ? [b.files.root_writable ? "Writable root mount" : "Read-only root mount", el("div", null, b.files.writable.length ? "Writable mounts" : "No writable mounts listed"), el("ul", "plain mono", b.files.writable.map(p => el("li", null, p)))] : "The same view as the rest of the machine"),
+    el("dt", null, "Files"), el("dd", null, b.files ? (b.files.root_writable ? "Writable root mount" : "Read-only root mount") : "The same view as the rest of the machine"),
+    b.files && [el("dt", null, "Writable mounts"), el("dd", null, b.files.writable.length ? el("ul", "plain mono", b.files.writable.map(p => el("li", null, p))) : "None listed")],
     el("dt", null, "System calls"), el("dd", null, b.filter ? "Filtered" : "Not filtered"), el("dt", null, "Gaining rights"), el("dd", null, b.no_new_rights ? "Blocked (sudo cannot work)" : "Not blocked"), el("dt", null, "Kept apart"), el("dd", null, b.apart.join(", ") || "nothing")),
     b.files && [more("Hidden from it", b.files.hidden), more("Read-only inside those folders", b.files.fixed)]);
   const pane = el("div", { class: "pane live", tabindex: -1 }, el("button", { class: "back act", onclick: () => location.hash = address("live") }, "Back to the list"), el("h2", null, a.title || `${a.agent} in ${a.project || "a folder that is not known"}`), el("p", "muted mono", a.cwd),
@@ -400,7 +403,7 @@ async function sessionsView(args) {
     el("p", "muted", "The time range selects sessions by their last step. Counts cover each indexed session, including handled findings."), rows.length ? sessionTable(rows) : empty(reading(d.about) ? "Older sessions are still being read." : "No session matches.")];
 }
 const sessionTable = rows => table([{ name: "Session", class: "wide", value: r => r.title, show: r => [link("session", { id: r.id }, el("span", "clamp", r.title)), el("div", "mono muted", place(r.project))] }, { name: "Agent", class: "nowrap", value: r => r.agent, show: r => r.agent }, { name: "Last step", num: true, value: r => r.last, show: r => ago(r.last) },
-  { name: "Findings", value: r => LEVELS.reduce((n, l, i) => n + (r.findings[l] || 0) * 1000 ** (3 - i), 0), num: true, show: r => LEVELS.filter(l => r.findings[l]).map(l => el("div", null, level(l, `${r.findings[l]} ${l}`))) }, { name: "Commands", num: true, value: r => r.commands, show: r => count(r.commands) },
+  { name: "Findings", value: r => LEVELS.reduce((n, l, i) => n + (r.findings[l] || 0) * 1000 ** (3 - i), 0), desc: true, show: r => LEVELS.filter(l => r.findings[l]).map(l => el("div", null, level(l, `${r.findings[l]} ${l}`))) }, { name: "Commands", num: true, value: r => r.commands, show: r => count(r.commands) },
   { name: "Sandbox", value: r => r.outside / Math.max(1, r.inside + r.outside), show: r => share(r.inside, r.outside, r.commands - r.inside - r.outside) }, { name: "Failed", num: true, value: r => r.failed, show: r => count(r.failed) }, { extra: true, name: "Stopped", num: true, value: r => r.stopped, show: r => count(r.stopped) }, { extra: true, name: "Blocked", num: true, value: r => r.blocked, show: r => count(r.blocked) },
   { extra: true, name: "Edits", num: true, value: r => r.edits, show: r => count(r.edits) }, { extra: true, name: "Tokens written", num: true, value: r => r.tokens.output, show: r => big(r.tokens.output) }, { extra: true, name: "Length", num: true, value: r => r.last - r.first, show: r => long(r.last - r.first) }], rows, { sort: ["Last step"], go: r => address("session", { id: r.id }) });
 
@@ -418,13 +421,13 @@ async function sessionView(args) {
   if (tab === "helpers") return [...top, d.helpers.length ? sessionTable(d.helpers.map(h => ({ ...h, findings: h.findings || {} }))) : empty("This session started no other.")];
   const c = await ask("steps", { session: d.id, since: d.first - 1, until: d.last + 1, kind: "command" });
   const group = (title, events) => events.length > 0 && el("details", "report", el("summary", null, `${title} · latest ${count(events.length)}`), el("div", "steps", events.map(e => step(e, d.id))));
-  return [...top, el("div", "figures", [[d.commands, "commands", timelineLink({ kind: "command" })], [d.outside, "outside sandbox", timelineLink({ box: "outside" })], [d.failed, "failed commands", timelineLink({ kind: "command", result: "failed" })], [d.stopped, "stopped", timelineLink({ result: "stopped" })], [d.blocked, "blocked connections", { id: d.id, tab: "network" }], [d.edits, "file edits", timelineLink({ kind: "edit" })], [d.tokens.output, "tokens written"]].map(([n, t, a]) => el("div", null, el("b", null, a ? link("session", a, big(n)) : big(n)), el("span", null, t)))),
+  return [...top, el("div", "figures", [[d.commands, unit(d.commands, "command"), timelineLink({ kind: "command" })], [d.outside, "outside sandbox", timelineLink({ box: "outside" })], [d.failed, unit(d.failed, "failed command"), timelineLink({ kind: "command", result: "failed" })], [d.stopped, "stopped", timelineLink({ result: "stopped" })], [d.blocked, unit(d.blocked, "blocked connection"), { id: d.id, tab: "network" }], [d.edits, unit(d.edits, "file edit"), timelineLink({ kind: "edit" })], [d.tokens.output, unit(d.tokens.output, "token written", "tokens written")]].map(([n, t, a]) => el("div", null, el("b", null, a ? link("session", a, big(n)) : big(n)), el("span", null, t)))),
     el("h2", null, "Findings", el("small", null, count(d.found.length))), d.found.length ? el("div", "queue", d.found.map(f => item(f, { level: LEVELS.join(","), all: 1 }))) : el("p", null, "No findings in the available records."),
     c.total > 0 && [el("h2", null, "Commands over time"), chart(c.chart, undefined, (since, until) => location.hash = address("session", timelineLink({ kind: "command", since, until })))],
     group("Outside at the agent's request", d.freed), group("Failed steps", d.failures),
     el("h2", null, "Setup"), el("dl", null, [["Agent", `${d.agent} ${d.version}`], ["Models", d.models.join(", ") || "not known"], ["Approval mode", Object.entries(d.modes).map(([k, n]) => `${k} (${count(n)})`).join(", ") || "not known"], d.policy.sandbox && ["Sandbox setting", d.policy.sandbox + (d.policy.writable.length ? ", can write to " + d.policy.writable.join(", ") : "")],
       ["Tokens", `${count(d.tokens.input)} read, ${count(d.tokens.cached)} from the cache, ${count(d.tokens.output)} written`], ["First prompt", d.prompt || "none"], ["Session file", el("span", "mono", d.path)], d.dropped && ["Not shown", `the first ${count(d.dropped)} steps of a very long session`]].filter(Boolean).map(([k, v]) => [el("dt", null, k), el("dd", null, v)])),
-    d.programs.length > 0 && [el("h2", null, "Programs run"), table([{ name: "Program", value: r => r[0], show: r => link("activity", { session: d.id, program: r[0] }, r[0]) }, { name: "Times", num: true, value: r => r[1], show: r => count(r[1]) }, { name: "Failed", num: true, value: r => r[2], show: r => count(r[2]) }], d.programs, { sort: ["Times"] })]];
+    d.programs.length > 0 && [el("h2", null, "Programs run"), table([{ name: "Program", value: r => r[0], show: r => link("activity", { session: d.id, program: r[0] }, r[0]) }, { name: "Times", num: true, value: r => r[1], show: r => count(r[1]) }, { name: "Failed", num: true, value: r => r[2], show: r => count(r[2]) }], d.programs, { sort: ["Times"], compact: true })]];
 }
 
 async function timeline(d, args) {
@@ -438,7 +441,7 @@ async function timeline(d, args) {
       const r = await ask("steps", { ...base, skip }), rows = earlier ? r.rows.slice(0, start - skip) : r.rows;
       const nodes = rows.map(e => step(e, d.id, { here: n === (e.n ?? 0), find: args.q }));
       if (earlier) { start = skip; list.prepend(...nodes) }
-      else { end += rows.length; list.append(...nodes); more.hidden = !r.more }
+      else { end += rows.length; list.append(...nodes); more.hidden = !r.more; more.textContent = r.total > end ? `Show more (${count(r.total - end)} left)` : "Show more" }
       before.hidden = start === 0;
       note.textContent = end > start ? `Steps ${count(start + 1)}–${count(end)} of ${count(r.total)}` : "No matching steps";
       if (list.isConnected) nodes[0]?.querySelector("button").focus();
@@ -467,11 +470,11 @@ async function activityView(args) {
     more.disabled = true;
     try {
       const r = await ask("steps", { ...base, skip: list.childNodes.length }), nodes = r.rows.map(row);
-      list.append(...nodes); more.hidden = !r.more; more.textContent = "Show more";
+      list.append(...nodes); more.hidden = !r.more; more.textContent = r.total > list.childNodes.length ? `Show more (${count(r.total - list.childNodes.length)} left)` : "Show more";
       nodes[0]?.querySelector("button").focus();
     } catch { more.textContent = "Could not load steps. Retry" }
     finally { more.disabled = false }
-  } }, "Show more");
+  } }, d.total > d.rows.length ? `Show more (${count(d.total - d.rows.length)} left)` : "Show more");
   more.hidden = !d.more;
   const on = Object.entries(args).filter(([k, v]) => v && k !== "order"), named = { since: v => "from " + at(v), until: v => "until " + at(Math.ceil(Number(v))), q: v => `"${v}"`, session: () => session?.title || "One session", box: v => BOX[v], kind: v => KIND[v], host: v => "address " + v, file: v => v };
   return [el("div", "bar", el("b", null, plural(d.total, "step")), on.map(([k, v]) => el("button", { "aria-label": `Remove ${k} filter ${v}`, title: "Remove", onclick: () => set(["since", "until"].includes(k) ? { since: "", until: "" } : { [k]: "" }) }, `${(named[k] || (x => x))(v)} ×`)), on.length > 1 && el("button", { class: "link", onclick: () => location.hash = "/activity" }, "Remove all"), reading(d.about) && el("span", "muted", "Older sessions are still being read.")),
@@ -497,7 +500,7 @@ async function filesView(args) {
   const rows = available.filter(r => args.all || r.level !== "log");
   const L = { stays: "high", fades: "medium", summary: "low", log: "log" };
   return [el("p", null, "The monitor watches files that can run code or guide a future session. For edits recorded by the agents, see ", link("activity", { kind: "edit" }, "file edits"), "."), el("div", "bar", el("label", null, el("input", { type: "checkbox", checked: !!args.all, onchange: e => set({ all: e.target.checked ? 1 : "" }) }), `Include log-only entries (${count(available.filter(r => r.level === "log").length)})`)),
-    rows.length ? table([{ name: "When", class: "nowrap", value: r => r.time, show: r => at(r.time) }, { name: "Notice", class: "nowrap", show: r => level(L[r.level] === "log" ? "low" : L[r.level], { stays: "Stays", fades: "Fades", summary: "Summary", log: "Log only" }[r.level]) }, { name: "File", class: "wide", show: r => [el("span", "mono", place(r.path)), el("div", "muted", (r.change ? r.change + ", " : "") + r.what)] }, { name: "What the sessions show", class: "wide", show: r => [r.title, r.facts.filter(f => !f.startsWith("Session: ")).map(f => el("div", "muted", f))] }, { name: "Project", class: "mono", value: r => r.project || "", show: r => place(r.project) }], rows, { sort: ["When"] }) : empty(`No matching notices in the last ${duration()} among the latest monitor entries.`)];
+    rows.length ? table([{ name: "When", class: "nowrap", value: r => r.time, show: r => at(r.time) }, { name: "Notice", class: "nowrap", show: r => level(L[r.level] === "log" ? "low" : L[r.level], { stays: "Alert stays", fades: "Alert fades", summary: "Summary", log: "Log only" }[r.level]) }, { name: "File", class: "wide", show: r => [el("span", "mono", place(r.path)), el("div", "muted", (r.change ? r.change + ", " : "") + r.what)] }, { name: "What the sessions show", class: "wide", show: r => [r.title, r.facts.filter(f => !f.startsWith("Session: ")).map(f => el("div", "muted", f))] }, { name: "Project", class: "mono", value: r => r.project || "", show: r => r.project ? link("activity", { project: r.project }, place(r.project)) : "" }], rows, { sort: ["When"] }) : empty(`No matching notices in the last ${duration()} among the latest monitor entries.`)];
 }
 
 async function measuredView(args) {
@@ -517,7 +520,7 @@ async function storageView() {
   const d = await ask("storage"), all = d.agents.reduce((n, a) => n + a.week + a.month + a.older, 0);
   return [el("p", "lead", `The agents' saved sessions take ${bytes(all)}`), el("p", null, d.weeks_left === null ? "Nothing was written in the last week." : `${bytes(d.agents.reduce((n, a) => n + a.week, 0))} is in files that were used in the last week. ${bytes(d.free)} of ${bytes(d.total)} is free. Even if all of that were new every week, it would last ${d.weeks_left > 104 ? "more than two years" : "about " + Math.round(d.weeks_left) + " weeks"}.`),
     table([{ name: "Agent", show: r => r.agent }, { name: "Files", num: true, show: r => count(r.files) }, { name: "Last used within 7 days", num: true, show: r => bytes(r.week) }, { name: "7 to 30 days ago", num: true, show: r => bytes(r.month) }, { name: "Longer ago", num: true, show: r => bytes(r.older) }], d.agents),
-    el("h2", null, "Largest sessions"), table([{ name: "Session", show: r => [r.id ? link("session", { id: r.id }, r.title || "Open the report") : "older than the days that are read", pathDetails(r.path)] }, { name: "Size", num: true, value: r => r.size, show: r => bytes(r.size) }, { name: "Last used", num: true, value: r => r.last, show: r => ago(r.last) }], d.agents.flatMap(a => a.biggest), { sort: ["Size"] }),
+    el("h2", null, "Largest sessions"), table([{ name: "Session", show: r => [r.id ? link("session", { id: r.id }, r.title || "Open the report") : "older than the days that are read", pathDetails(r.path)] }, { name: "Size", num: true, value: r => r.size, show: r => bytes(r.size) }, { name: "Last used", num: true, value: r => r.last, show: r => ago(r.last) }], d.agents.flatMap(a => a.biggest), { sort: ["Size"], compact: true }),
     el("h2", null, "What this tool keeps"), el("p", null, `Its log is ${bytes(d.own)} and cannot grow past about ${bytes(d.own_most)}: it starts again when full and keeps one older part. What this page shows from the sessions is held in memory only.`),
     el("h2", null, "Who cleans up the rest"), el("p", null, "The session files belong to the agents, which need them to resume a session, so nothing here deletes them. Claude Code deletes its own after 30 days, or after the number of days set as cleanupPeriodDays in its settings.")];
 }
@@ -595,7 +598,7 @@ addEventListener("keydown", e => {
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
   if (e.key === "Escape" && $("menu").getAttribute("aria-expanded") === "true") { $("menu").click(); $("menu").focus() }
   else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $("q").focus() }
-  else if ((e.key === "j" || e.key === "k") && !typing && !e.ctrlKey && !e.metaKey) { const l = [...document.querySelectorAll(".list .item")], i = l.findIndex(b => b.getAttribute("aria-current")), t = l[i + (e.key === "j" ? 1 : -1)]; if (t) t.click() }
+  else if ((e.key === "j" || e.key === "k") && !typing && !e.ctrlKey && !e.metaKey) { const l = [...document.querySelectorAll(".list .item")], open = !narrow() || !!document.querySelector(".split.picked"), i = open ? l.findIndex(b => b.getAttribute("aria-current")) : -1, t = l[i + (e.key === "j" ? 1 : -1)]; if (t) t.click() }
 });
 addEventListener("hashchange", () => show());
 addEventListener("beforeprint", () => document.querySelectorAll(".report:not([open])").forEach(d => { d.dataset.print = "1"; d.open = true }));
