@@ -478,7 +478,7 @@ def cmd_monitor(args: argparse.Namespace) -> int:
     if args.service:
         if args.web:
             options = ["--web", "--port", str(args.port), *(x for h in args.host for x in ("--host", h)), *["--no-history"] * args.no_history]
-            options += (["--days", f"{args.days:g}"] if args.days != 7 else []) + [x for r in args.reports for x in ("--reports", os.path.abspath(r))]
+            options += (["--days", f"{args.days:g}"] if args.days != 7 else []) + [x for r in args.reports for x in ("--reports", os.path.abspath(r))] + ["--chat"] * args.chat
         else:
             options = [x for name, given in (("--agent", args.agent), ("--expect", args.expect)) for one in given for x in (name, one)]
             options += ["--interval", f"{args.interval:g}"] if args.interval != 2.0 else []
@@ -490,7 +490,7 @@ def cmd_monitor(args: argparse.Namespace) -> int:
         return 0
     if args.web:
         from .ui.monitor import serve
-        return serve(args.port, args.host, history=not args.no_history, days=args.days, reports=args.reports)
+        return serve(args.port, args.host, history=not args.no_history, days=args.days, reports=args.reports, chat=args.chat)
     try:
         return monitor.Monitor(extra_agents=args.agent, expect=args.expect, desktop=not args.no_notify,
                                history=not args.no_history).run(args.interval)
@@ -789,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
     mo.add_argument("--host", action="append", default=[], type=_host_name, metavar="NAME", help="with --web, a name that a proxy such as 'tailscale serve' uses for this page; repeatable")
     mo.add_argument("--days", type=_days, default=7, metavar="N", help="with --web, how many days of saved sessions to read (default: 7)")
     mo.add_argument("--reports", action="append", default=[], metavar="DIR", help="with --web, also show the sandbox measurements saved in this folder; repeatable")
+    mo.add_argument("--chat", action="store_true", help="with --web, let the page ask your Claude Code about what it shows; the question and what it looks up go to your model provider, and it can only read")
     mo.add_argument("--service", action="store_true", help="print a systemd user service that starts it at login, or the page's with --web; nothing is installed")
     mo.add_argument("--agent", action="append", default=[], metavar="NAME", help="also treat a program with this name as an agent; repeatable")
     mo.add_argument("--expect", action="append", default=[], metavar="GLOB", help="only log this change, by its reported path; repeatable")

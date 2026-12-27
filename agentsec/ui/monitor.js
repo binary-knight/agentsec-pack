@@ -142,7 +142,7 @@ function marked(text, find) {
 function step(e, sid, { here, where, find, detail } = {}) {
   const marks = [detail && e.ok === true && !e.denied && "worked", e.denied && el("span", "medium", "stopped"), e.ok === false && !e.denied && el("span", "critical", "failed"), e.blocked?.length > 0 && el("span", "high", `${plural(e.blocked.length, "connection")} blocked`),
     e.kind === "command" && !e.denied && (e.sandbox === false ? (e.unboxed ? "outside by request" : "no sandbox") : e.sandbox !== true && "sandbox unknown"), e.secs >= 1 && long(e.secs)].filter(Boolean).flatMap((m, i) => i ? [" · ", m] : [m]);
-  const box = el("div", `step ${e.kind}` + (here ? " here" : "")), body = el("div", "open"); body.hidden = true;
+  const box = el("div", { class: `step ${e.kind}` + (here ? " here" : ""), "data-ask": `step ${sid}:${e.n ?? 0}` }), body = el("div", "open"); body.hidden = true;
   const head = el("button", { "aria-expanded": "false", onclick: async () => {
     body.hidden = !body.hidden; head.setAttribute("aria-expanded", String(!body.hidden));
     if (body.hidden || body.childNodes.length && !body.dataset.failed) return;
@@ -166,7 +166,7 @@ function full(d, sid, find) {
     d.output && [el("h3", null, "Output"), el("pre", { tabindex: 0 }, marked(d.output, find))],
     d.kind === "command" && !d.output && el("p", "muted", d.ok === undefined ? "No result recorded." : "No output recorded."),
     el("dl", null, facts.filter(f => f[1]).map(([k, v]) => [el("dt", null, k), el("dd", null, v)])),
-    el("p", null, link("session", { id: sid, tab: "timeline", n: d.n ?? 0 }, "View in timeline"), " · ", link("session", { id: sid }, "Session report"))].flat(3).filter(Boolean);
+    el("p", null, link("session", { id: sid, tab: "timeline", n: d.n ?? 0 }, "View in timeline"), " · ", link("session", { id: sid }, "Session report"), askAbout("step", () => ({ label: `Step: ${short(d.input || d.text || d.tool)}`, data: { step: `${sid}:${d.n ?? 0}`, ...d }, folder: d.cwd }), " · "))].flat(3).filter(Boolean);
 }
 
 // --- views --------------------------------------------------------------------
@@ -347,7 +347,7 @@ async function finding(f, keep) {
   const near = f.source === "monitor" && f.session && f.at ? await ask("steps", { session: f.session, since: f.at - 90, until: f.time + 30, order: "old" }) : null;
   const named = f.sessions ? Object.fromEntries((await ask("sessions", { hours: 744 })).rows.map(r => [r.id, r])) : {};
   const act = el("button", { class: "act" + (isOpen(f) ? " main" : ""), onclick: () => mark([f], isOpen(f)) }, isOpen(f) ? "Mark as handled" : "Open again");
-  return el("article", { class: "pane", tabindex: -1 }, el("div", "bar", el("button", { class: "back act", onclick: () => location.hash = address("findings", keep) }, "Back to findings"), level(f.level), el("span", "muted", evidence(f), !isOpen(f) && " · Handled")),
+  return el("article", { class: "pane", tabindex: -1, "data-ask": `finding ${f.id}: ${f.title}` }, el("div", "bar", el("button", { class: "back act", onclick: () => location.hash = address("findings", keep) }, "Back to findings"), level(f.level), el("span", "muted", evidence(f), !isOpen(f) && " · Handled")),
     el("h2", null, f.title), f.about && el("p", "mono", f.about),
     el("p", "muted", [f.agent, f.project !== f.about && f.project, f.count > 1 && plural(f.count, f.sessions ? "session" : "step"), f.first !== f.time ? `${at(f.first)} – ${at(f.time)}` : at(f.time)].filter(Boolean).join(" · ")),
     el("h3", null, "Why it matters"), el("p", null, f.why), f.notes.map(n => el("p", null, n)),
@@ -357,12 +357,13 @@ async function finding(f, keep) {
       el("div", "steps evidence", some.map(([sid, n], i) => got[i]?.off || !got[i] ? el("p", "muted", `Step ${n + 1} unavailable. `, link("session", { id: sid }, "Check session")) : step(shorten(got[i]), sid, { detail: got[i], find: (f.about || "").split("/").pop() })))],
     f.sessions && [el("h3", null, "Sessions"), el("ul", "plain", f.sessions.map(id => el("li", null, link("session", { id }, named[id]?.title || `Session ${id}`), named[id] && el("span", "muted", ` ${count(named[id].commands)} commands, ${ago(named[id].last)}`))))],
     near && near.rows.length > 0 && [el("h3", null, "Steps near the change"), el("div", "steps", near.rows.slice(-25).map(e => step(e, f.session)))],
-    el("div", "bar actions", act, f.session && link("session", { id: f.session }, "Session report"), el("span", "muted", "Handled status is local to this browser.")));
+    el("div", "bar actions", act, askAbout("finding", () => ({ label: `Finding: ${f.title}`, data: f, folder: f.project })), f.session && link("session", { id: f.session }, "Session report"), el("span", "muted", "Handled status is local to this browser.")));
 }
 const shorten = d => ({ ...d, text: d.text || d.input.slice(0, 300) });
 
 async function liveView(args) {
-  const d = await ask("live"), list = [...d.agents.filter(a => a.sessions.length), ...d.agents.filter(a => !a.sessions.length)];
+  const d = await ask("live"); for (const a of d.agents) if (a.processes[0]?.command.includes("AGENTSEC_CHAT_KEY")) a.title = "Answering a question from this page";
+  const list = [...d.agents.filter(a => a.sessions.length), ...d.agents.filter(a => !a.sessions.length)];
   if (!list.length) return empty(d.note || "No agent is running.");
   const wanted = args.pid || pinned;
   const chosen = list.find(a => String(a.pid) === wanted) || [...list].sort((a, b) => (b.last || 0) - (a.last || 0))[0];
@@ -380,8 +381,9 @@ async function liveView(args) {
     b.files && [el("dt", null, "Writable mounts"), el("dd", null, b.files.writable.length ? el("ul", "plain mono", b.files.writable.map(p => el("li", null, p))) : "None listed")],
     el("dt", null, "System calls"), el("dd", null, b.filter ? "Filtered" : "Not filtered"), el("dt", null, "Gaining rights"), el("dd", null, b.no_new_rights ? "Blocked (sudo cannot work)" : "Not blocked"), el("dt", null, "Kept apart"), el("dd", null, b.apart.join(", ") || "nothing")),
     b.files && [more("Hidden from it", b.files.hidden), more("Read-only inside those folders", b.files.fixed)]);
-  const pane = el("div", { class: "pane live", tabindex: -1 }, el("button", { class: "back act", onclick: () => location.hash = address("live") }, "Back to the list"), el("h2", null, a.title || `${a.agent} in ${a.project || "a folder that is not known"}`), el("p", "muted mono", a.cwd),
+  const pane = el("div", { class: "pane live", tabindex: -1, "data-ask": `running agent ${a.agent}, process ${a.pid}, in ${a.cwd}` }, el("button", { class: "back act", onclick: () => location.hash = address("live") }, "Back to the list"), el("h2", null, a.title || `${a.agent} in ${a.project || "a folder that is not known"}`), el("p", "muted mono", a.cwd),
     el("div", "current", el("b", null, "Running command"), el("span", "muted", limitText(a)), doing(a) && el("div", "mono", doing(a).command)),
+    askAbout("agent", () => ({ label: `Running agent: ${a.agent} in ${a.project || "an unknown folder"}`, data: { ...a, recent: undefined }, folder: a.cwd })),
     el("p", "muted", "The kernel view groups processes by sandbox. Filters may differ by process and Landlock restrictions may be invisible. ", link("measured", {}, "View sandbox measurements")),
     a.boxes.length ? el("div", "columns", a.boxes.map(box)) : el("p", null, "No sandbox is visible for these processes. Some agents create one only while a command runs."),
     el("h3", null, "Agent and session"),
@@ -413,7 +415,7 @@ async function sessionView(args) {
   const tab = args.tab || "report", tabs = [["report", "Report"], ["timeline", `Timeline ${count(d.steps)}`], ["files", `Files ${count(d.files.length)}`], ["network", `Network ${count(d.hosts.length)}`], ["helpers", `Started sessions ${count(d.helpers.length)}`]];
   const keep = async (name, make) => { const text = await make(), a = el("a", { href: URL.createObjectURL(new Blob([text])), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000) }, name = `session-${new Date(d.first * 1000).toISOString().slice(0, 10)}-${d.id.slice(0, 6)}`;
   const timelineLink = args => ({ id: d.id, tab: "timeline", ...args });
-  const top = [el("p", "lead", d.title), el("p", "muted", `${d.project} · ${at(d.first)} to ${at(d.last)}`), el("div", "bar", el("button", { onclick: () => keep(name + ".md", async () => (await ask("document", { id: d.id })).text) }, "Download the report"), el("button", { onclick: () => keep(name + ".json", async () => JSON.stringify(d, null, 1)) }, "Download the data"), el("button", { onclick: () => print() }, "Print"), d.parent && link("session", { id: d.parent }, "Open the session that started this one")),
+  const top = [el("p", "lead", d.title), el("p", "muted", `${d.project} · ${at(d.first)} to ${at(d.last)}`), el("div", "bar", el("button", { onclick: () => keep(name + ".md", async () => (await ask("document", { id: d.id })).text) }, "Download the report"), el("button", { onclick: () => keep(name + ".json", async () => JSON.stringify(d, null, 1)) }, "Download the data"), el("button", { onclick: () => print() }, "Print"), askAbout("session", () => ({ label: `Session: ${d.title}`, data: { session: d.id, title: d.title, agent: d.agent, project: d.project, first: d.first, last: d.last, steps: d.steps }, folder: d.project })), d.parent && link("session", { id: d.parent }, "Open the session that started this one")),
     d.dropped > 0 && el("p", "high", `The first ${count(d.dropped)} steps are missing from this index.`), el("div", "tabs", tabs.map(([k, t]) => { const a = link("session", { id: d.id, tab: k }, t); if (k === tab) a.setAttribute("aria-current", "page"); return a }))];
   if (tab === "timeline") return [...top, await timeline(d, args)];
   if (tab === "files") return [...top, d.files.length ? table([{ name: "File", class: "mono", value: r => r.path, show: r => link("activity", { session: d.id, file: r.path }, place(r.path)) }, { name: "Edits", num: true, value: r => r.edits, show: r => count(r.edits) }, { name: "Reads", num: true, value: r => r.reads, show: r => count(r.reads) }, { name: "Last", num: true, value: r => r.last, show: r => at(r.last) }], d.files, { sort: ["Edits"] }) : empty("No file was read or edited with the agent's own tools."), el("p", "muted", "Files changed by commands do not show here.")];
@@ -558,7 +560,7 @@ async function listen() {
     try {
       const s = await ask("state", { known });
       if ((lost || failed) && !paused && !busy()) show();
-      failed = 0; lost = false; known = s.version; last = s; host = s.host; news(s);
+      failed = 0; lost = false; known = s.version; last = s; host = s.host; news(s); document.body.classList.toggle("chat-on", !!s.chat);
       $("host").textContent = s.host; $("state").className = s.running ? "" : "bad";
       $("state").textContent = s.running ? "Monitor running" : "Monitor stopped";
       banner(s.running ? "" : "The monitor is not running, so file changes are not being checked. Start it with: systemctl --user start agentsec-monitor", true);
@@ -590,13 +592,100 @@ async function progress() {
   waiting = false; if (!paused && !busy()) show();
 }
 
+// --- questions ----------------------------------------------------------------
+// Present only when the page was started with --chat. What is picked goes along with the next question, and nothing is sent before Send.
+const short = (t, n = 90) => (t = String(t || "").replace(/\s+/g, " ").trim()).length > n ? t.slice(0, n) + "…" : t;
+const IDEAS = { finding: ["Is this a real problem?", "What happened just before and after?", "What should I do about it?"], step: ["What does this do?", "Why did the agent do this?", "Could it have done harm?"],
+  agent: ["What is it doing right now?", "What can it reach?"], session: ["Summarize what it did.", "Did anything go wrong?", "Did it do anything it was not asked to do?"], text: ["Explain this.", "Is this a problem?", "Where did this come from?"],
+  none: ["What did my agents do today?", "Which findings should I look at first?"] };
+let picked = null, talk = null, following = 0;
+const askAbout = (kind, make, before) => el("span", "askit", before, el("button", { type: "button", class: before ? "link" : null, onclick: () => pick(kind, make()) }, "Ask Claude about this"));
+function pick(kind, what) { picked = what && { kind, ...what, text: typeof what.data === "string" ? what.data : JSON.stringify(what.data, null, 1) }; $("askthis").hidden = true; openChat(true); composer(); $("words").focus() }
+function openChat(on) {
+  $("chat").hidden = !on; document.body.classList.toggle("chatting", on); $("talk").setAttribute("aria-expanded", String(on));
+  if (on) { composer(); draw(); if (!talk && load("chat", "")) follow(load("chat", "")) } else $("talk").focus();
+}
+function composer() {
+  const p = picked, box = $("files").querySelector("input");
+  $("picked").replaceChildren(...p ? [el("details", null, el("summary", null, p.label), el("pre", { tabindex: 0 }, p.text.slice(0, 30000))), el("button", { type: "button", class: "link", onclick: () => { picked = null; composer() } }, "Leave it out")] : []);
+  $("ideas").replaceChildren(...(p || !talk ? IDEAS[p?.kind || "none"] : []).map(t => el("button", { type: "button", onclick: () => { $("words").value = t; $("words").focus() } }, t)));
+  const at = p ? p.folder : talk?.folder; if ($("files").dataset.at !== (at || "")) { box.checked = false; $("files").dataset.at = at || "" }
+  $("files").hidden = !at; $("files").querySelector("span").replaceChildren("Also let it read the files in ", el("span", "mono", place(at)), ", except those that usually hold keys");
+  $("where").textContent = `Send passes your question${p ? ", what is picked" : ""} and what Claude looks up to your model provider, through your Claude Code on ${host || "the agents' machine"}. It can only read.`;
+  $("send").disabled = !!talk?.busy; $("halt").hidden = !talk?.busy;
+}
+const DID = { findings: "Looked at the findings", search_steps: "Searched the steps", read_step: "Read a step", read_session: "Read a session's report", running_agents: "Looked at the running agents", Read: "Read a file", Grep: "Searched the files", Glob: "Listed files" };
+// An answer is text. The only things made of it are paragraphs, lists, code and links to steps in this console.
+function said(text) {
+  const inline = t => t.split(/(`[^`\n]+`|\[step [0-9a-f]{16}:\d+\])/).map(k => { const s = /^\[step ([0-9a-f]{16}):(\d+)\]$/.exec(k); return s ? link("session", { id: s[1], tab: "timeline", n: s[2] }, `step ${+s[2] + 1}`) : /^`[^`]+`$/.test(k) ? el("code", null, k.slice(1, -1)) : k });
+  return text.split(/^```.*$/m).flatMap((part, i) => i % 2 ? el("pre", { tabindex: 0 }, part.trim()) : part.split(/\n{2,}/).flatMap(block => {
+    const out = []; let list = null;
+    for (const l of block.split("\n").filter(l => l.trim())) { const b = /^\s*[-*] (.*)/.exec(l); if (b) { if (!list) out.push(list = el("ul")); list.append(el("li", null, inline(b[1]))) } else { list = null; out.push(el("p", null, inline(l))) } }
+    return out;
+  }));
+}
+function draw() {
+  const box = $("talked"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, wasOpen = [...box.querySelectorAll("details")].map(d => d.open);
+  box.replaceChildren(...talk ? talk.messages.map((m, i) => m.who === "you" ? el("div", "you", m.about.map(a => el("div", "muted", a.label)), m.folder && el("div", "muted", `With the files in ${m.folder}`), el("p", null, m.text)) :
+    el("div", "answer", m.did.length > 0 && el("details", null, el("summary", null, `Looked up ${plural(m.did.length, "thing")}`), el("ul", "plain", m.did.map(d => el("li", null, DID[d.tool] || d.tool, " ", el("span", "mono muted", d.with))))), said(m.text),
+      m.error ? el("p", "critical", m.error) : talk.busy && i === talk.messages.length - 1 && el("p", "muted", m.did.length ? (DID[m.did.at(-1).tool] || m.did.at(-1).tool) + "…" : "Starting…"))) :
+    [el("p", "muted", "Pick something on the page, or select any text, and ask about it. Claude looks through the findings, sessions and steps behind it, and links the steps its answer rests on.")]);
+  box.querySelectorAll("details").forEach((d, i) => d.open = !!wasOpen[i]);
+  if (low) box.scrollTop = box.scrollHeight;
+}
+async function post(where, what) {
+  const r = await fetch("/api/" + where, { method: "POST", headers: { "X-Agentsec-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(what) });
+  if (r.status === 409) throw new Error((await r.json()).error);
+  if (!r.ok) throw new Error(r.status === 501 ? "Questions are not turned on." : "The question did not arrive. Try again.");
+  return r.json();
+}
+async function follow(id) {
+  const mine = ++following; let failed = 0;
+  while (mine === following) {
+    try {
+      const s = await ask("chat", { id, known: talk?.id === id ? talk.changed : "" }); if (mine !== following) return;
+      if (!s) { save("chat", ""); if (talk) { talk = { ...talk, busy: false }; $("refused").textContent = "The page was restarted, and this conversation is no longer in memory." } composer(); draw(); return }
+      talk = { ...s, folder: s.messages.findLast(m => m.folder)?.folder || talk?.folder }; failed = 0; composer(); draw();
+      if (!s.busy) return;
+    } catch { if (++failed > 5) { $("refused").textContent = "No connection. Reopen this panel to go on."; talk = null; return } await new Promise(r => setTimeout(r, 2000)) }
+  }
+}
+$("question").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("words").value.trim(), files = $("files").querySelector("input"); if (!text || talk?.busy || $("send").disabled) return;
+  $("refused").textContent = ""; $("send").disabled = true;
+  try {
+    const s = await post("chat", { id: talk?.id, text, about: picked ? [{ label: picked.label, text: picked.text }] : [], folder: !$("files").hidden && files.checked ? $("files").dataset.at : "" });
+    talk = { ...s, folder: $("files").dataset.at }; save("chat", s.id); picked = null; $("words").value = ""; draw(); $("talked").scrollTop = $("talked").scrollHeight; composer(); follow(s.id);
+  } catch (e) { $("refused").textContent = e.message; $("send").disabled = false }
+};
+$("words").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("question").requestSubmit() } };
+$("halt").onclick = () => post("chat/stop", { id: talk.id }).catch(() => {});
+$("fresh").onclick = () => { following++; talk = null; save("chat", ""); $("refused").textContent = ""; composer(); draw(); $("words").focus() };
+$("taller").onclick = e => e.target.setAttribute("aria-pressed", String(document.body.classList.toggle("tall")));
+$("shut").onclick = () => openChat(false);
+$("talk").onclick = () => { const on = $("chat").hidden; openChat(on); if (on) $("words").focus() };
+$("talked").onclick = e => { if (e.target.closest("a") && innerWidth <= 940) openChat(false) };
+document.addEventListener("selectionchange", () => {
+  const s = getSelection(), b = $("askthis"), node = !s.isCollapsed && s.rangeCount && s.getRangeAt(0).commonAncestorContainer, from = node && (node.nodeType === 1 ? node : node.parentElement);
+  b.hidden = !document.body.classList.contains("chat-on") || !from || !$("main").contains(from) || s.toString().trim().length < 3;
+  if (b.hidden) return;
+  const r = s.getRangeAt(0).getBoundingClientRect(), w = 130;
+  b.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w / 2)) + "px"; b.style.top = Math.max(8, Math.min(innerHeight - 44, r.bottom + 6)) + "px";
+  b.onclick = () => {
+    const text = s.toString().slice(0, 25000), about = from.closest("[data-ask]")?.dataset.ask, row = from.closest("tr,.item")?.innerText;
+    pick("text", { label: `Selected: ${short(text, 70)}`, data: `Selected text:\n${text}\n\nWhere it stands: the view "${$("title").textContent}" at ${location.hash}${about ? `, in ${about}` : ""}${row && row !== text ? `\nThe whole row: ${short(row, 1500)}` : ""}`, folder: "" }); s.removeAllRanges();
+  };
+});
+
 // --- start --------------------------------------------------------------------
 $("links").append(...Object.entries(VIEWS).filter(([k]) => k !== "session").map(([k, v]) => el("a", { href: "#/" + k, "data-view": k }, v[0])));
 $("range").append(...[[1, "1 hour"], [6, "6 hours"], [24, "1 day"], [72, "3 days"], [168, "7 days"]].map(([h, t]) => el("button", { "aria-pressed": String(h === hours), onclick: e => { hours = h; save("hours", h); for (const b of $("range").children) b.setAttribute("aria-pressed", String(b === e.target)); const a = route().args; if (a.since || a.until) set({ since: "", until: "" }); else show() } }, t)));
 $("find").onsubmit = e => { e.preventDefault(); const r = route(); $("main").focus({ preventScroll: true }); location.hash = address("activity", { ...(r.name === "activity" ? r.args : {}), q: $("q").value.trim() }) };
 addEventListener("keydown", e => {
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
-  if (e.key === "Escape" && $("menu").getAttribute("aria-expanded") === "true") { $("menu").click(); $("menu").focus() }
+  if (e.key === "Escape" && $("chat").contains(e.target)) openChat(false);
+  else if (e.key === "Escape" && $("menu").getAttribute("aria-expanded") === "true") { $("menu").click(); $("menu").focus() }
   else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $("q").focus() }
   else if ((e.key === "j" || e.key === "k") && !typing && !e.ctrlKey && !e.metaKey) { const l = [...document.querySelectorAll(".list .item")], open = !narrow() || !!document.querySelector(".split.picked"), i = open ? l.findIndex(b => b.getAttribute("aria-current")) : -1, t = l[i + (e.key === "j" ? 1 : -1)]; if (t) t.click() }
 });

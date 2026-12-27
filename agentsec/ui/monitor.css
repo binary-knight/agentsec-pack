@@ -10,8 +10,8 @@ body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 system-ui,
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--surface);padding:6px 12px;z-index:9}
 a,button.link{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 a:hover,button.link:hover{text-decoration-thickness:2px}
-button,input,select{font:inherit;color:inherit;border:1px solid var(--edge);background:var(--surface);padding:5px 10px;border-radius:3px;max-width:100%}
-input::placeholder{color:var(--muted);opacity:1}input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--edge);background:var(--surface);padding:5px 10px;border-radius:3px;max-width:100%}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
 button,select,summary{cursor:pointer}button:hover,select:hover{border-color:var(--accent);background:var(--sunk)}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--surface);font-weight:650}
 button.link{border:0;background:none;padding:0;text-align:left}
@@ -138,6 +138,22 @@ mark{background:var(--mark);color:var(--mark-ink);padding:0 2px;border-radius:2p
 .share{display:flex;height:7px;gap:2px;min-width:92px;margin:3px 0}.pane .share{max-width:280px}.share i{display:block}.share+.muted{font-size:13px}
 .tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--rule);margin:14px 0}.tabs a{padding:7px 12px;text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}.tabs a[aria-current]{border-color:var(--ink);color:var(--ink);font-weight:650}
 .empty{padding:24px 16px;color:var(--muted);background:var(--surface);border:1px solid var(--rule)}
+body:not(.chat-on) .askit,body:not(.chat-on) #chat{display:none!important}
+#talk{margin-top:8px;color:var(--ink)}button:disabled{opacity:.6;cursor:default}
+#askthis{position:fixed;z-index:8;background:var(--ink);border-color:var(--ink);color:var(--surface)}
+#chat{position:fixed;z-index:6;left:186px;right:0;bottom:0;height:min(58vh,600px);background:var(--surface);border-top:2px solid var(--edge);display:grid;grid-template:auto minmax(0,1fr)/minmax(320px,400px) minmax(0,1fr)}
+#chathead{grid-column:1/-1;display:flex;gap:6px;align-items:center;padding:7px 16px;border-bottom:1px solid var(--rule)}#chathead h2{margin:0 auto 0 0}#chathead button{font-size:13px;padding:4px 8px}
+html:has(.chatting){scroll-padding-bottom:min(58vh,600px)}
+.chatting main{padding-bottom:calc(min(58vh,600px) + 24px)}.tall #chat{height:100vh;height:100dvh}
+.chatting .split>.list{max-height:calc(42vh - 90px)}
+#question{padding:12px 16px;border-right:1px solid var(--rule);overflow:auto;background:var(--sunk)}
+#question .bar{gap:6px;margin-bottom:8px}#question .bar button{font-size:13px;padding:4px 8px}#question p{font-size:13px;margin:0}
+#words{display:block;width:100%;resize:vertical;min-height:52px;margin-bottom:8px}#files{display:flex;gap:7px;align-items:start;font-size:13px;margin-bottom:8px}#files input{flex:none}
+#picked:not(:empty){margin-bottom:8px;padding:6px 10px;background:var(--surface);border:1px solid var(--rule);font-size:13px}#picked pre{max-height:150px}
+#refused{color:var(--critical);font-size:13px}
+#talked{padding:14px 20px;overflow:auto;outline-offset:-2px}#talked p,#talked ul{max-width:82ch}#talked ul:not(.plain){margin:0 0 9px;padding-left:20px}#talked li{margin:2px 0}
+#talked .you{padding:8px 12px;margin:0 0 12px;background:var(--active);max-width:86ch}.you p{margin:0;white-space:pre-wrap}#talked .answer{margin-bottom:22px}#talked .muted{font-size:13px}
+code{font:13px/1.45 var(--mono);background:var(--sunk);padding:1px 4px}
 @container (min-width:846px) and (max-width:1000px){th,td{padding:6px 7px}}
 .records .smallSort{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .records table,.records tbody{display:block}.records thead{display:none}
@@ -178,6 +194,10 @@ mark{background:var(--mark);color:var(--mark-ink);padding:0 2px;border-radius:2p
  header{position:relative;padding:10px 14px}main{padding:14px 14px 60px}#banner,#error{padding:8px 14px}
  .facets{grid-template-columns:minmax(0,1fr);gap:10px}.facet{display:inline-block;vertical-align:top;width:48%}.facet:nth-child(odd){margin-left:4%}
 }
+@media (max-width:940px){
+ #chat,.tall #chat{left:0;height:100vh;height:100dvh;display:flex;flex-direction:column;z-index:10}#question{border-right:0;border-top:1px solid var(--rule);order:2;max-height:58%;flex:none}#talked{flex:1;min-height:0;padding:12px 14px}#taller{display:none}
+ .chatting{overflow:hidden}.chatting main{padding-bottom:60px}#talk{margin:0 0 0 6px}#words{font-size:16px}
+}
 @media (max-width:660px){
  nav{grid-template-columns:1fr auto}#brand{grid-column:1}#state{grid-row:2;grid-column:1}#tools{grid-column:2;text-align:right}
  #menu{grid-column:2;justify-self:end}#tools{max-width:174px}#tools button{padding:5px 9px}
@@ -191,7 +211,7 @@ mark{background:var(--mark);color:var(--mark-ink);padding:0 2px;border-radius:2p
  dl{font-size:13px;gap:5px 9px}.level svg{width:10px;height:10px;margin-right:4px}
 }
 @media print{
- nav,header,#banner,.tabs,.bar,button.act,.tabletools,.legend button{display:none!important}
+ nav,header,#banner,#chat,#askthis,.askit,.tabs,.bar,button.act,.tabletools,.legend button{display:none!important}
  body{display:block;background:#fff}main{padding:0}.pane{border:0}pre,.scroll,.split>.list{max-height:none;overflow:visible;position:static}
  .step .text,.step .who{white-space:pre-wrap;overflow:visible}.step,.finding,tr{break-inside:avoid}
 }

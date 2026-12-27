@@ -2,7 +2,8 @@
 machine or at the other end of an SSH tunnel or a private network.
 
 It is read-only: it reads the monitor's log, the agents' saved sessions, the process table and saved measurements, and
-accepts nothing that changes anything. The monitor itself runs on its own and does not know about it.
+accepts nothing that changes anything. With --chat it also takes questions and starts an agent to answer them; chat.py says
+what that agent can and cannot do. The monitor itself runs on its own and does not know about it.
 
 * It binds 127.0.0.1 and there is no option for another address. To read it from another computer, something that does the
   encryption and the login has to bring the request here: an SSH tunnel, or a private network's own proxy such as
@@ -38,6 +39,7 @@ from .. import live
 from .. import monitor as m
 from .. import sessions as ss
 from .. import watch as w
+from . import chat as c
 from . import data
 
 PORT = 8766
@@ -110,6 +112,7 @@ class View:
         self.host = host or socket.gethostname()
         self.index = index              # None when the sessions are not to be read
         self.reports = data.Reports(reports)
+        self.chats: c.Chats | None = None       # only with --chat
         self._kept: dict[str, tuple[Any, float, Any]] = {}
         self._lock = threading.Lock()
 
@@ -138,12 +141,14 @@ class View:
 
     def about(self) -> dict[str, Any]:
         i = self.index
-        return {"host": self.host, "running": m.running(self.directory), "sessions": None if i is None else {
+        return {"host": self.host, "running": m.running(self.directory), "chat": bool(self.chats and self.chats.program), "sessions": None if i is None else {
             "ready": i.ready, "part": round(i.read / i.total, 3) if i.total and not i.ready else 1.0, "days": i.days, "count": len(i.sessions), "skipped": i.skipped, "error": w.show(i.error)}}
 
     def ask(self, what: str, given: dict[str, str]) -> Any:
         """The answer to one question of the page, or None when there is no such thing."""
         i = self.index
+        if what == "chat":
+            return self.chats.read(given, WAIT) if self.chats else None
         if what == "findings":
             return {"rows": self.findings(), **self.about()}
         if what == "live":
@@ -197,7 +202,7 @@ class View:
             for a in m.find_agents(m.AGENTS):
                 key = (a["name"], w.show(a["cwd"] or ""))
                 agents[key] = agents.get(key, 0) + 1
-        return {"version": version, "host": self.host, "running": m.running(self.directory), "rows": rows, "urgent": self.urgent(),
+        return {"version": version, "host": self.host, "running": m.running(self.directory), "rows": rows, "urgent": self.urgent(), "chat": bool(self.chats and self.chats.program),
                 "agents": [{"name": n, "folder": f, "count": c} for (n, f), c in sorted(agents.items())]}
 
     def wait(self, known: str) -> dict[str, Any]:
@@ -255,10 +260,40 @@ def make_handler(view: View, hosts: list[str] | None = None):
             except (BrokenPipeError, ConnectionResetError):
                 pass        # the page was closed while it waited
 
+        def do_POST(self) -> None:
+            """Questions, and the lookups of the agent that answers them. Without --chat the page only reads."""
+            if (self.headers.get("Host") or "").rsplit(":", 1)[0].lower() not in names:
+                return self._send(400, b"unexpected Host header", "text/plain")
+            chats, lookup = view.chats, self.path == "/lookup"
+            if not chats:
+                return self._send(501, b"unsupported method", "text/plain")
+            if self.path not in ("/api/chat", "/api/chat/stop", "/lookup"):
+                return self._send(404, b"not found", "text/plain")
+            # A page elsewhere cannot set these headers without a permission that is never given.
+            if not (chats.knows(self.headers.get("X-Agentsec-Chat") or "") if lookup else
+                    secrets.compare_digest((self.headers.get("X-Agentsec-Token") or "").encode("utf-8", "replace"), view.token.encode())):
+                return self._send(401, b"missing or wrong token", "text/plain")
+            try:
+                size = int(self.headers.get("Content-Length") or "")
+                if not 0 < size <= 400_000:
+                    raise ValueError
+                given = json.loads(self.rfile.read(size))
+                if not isinstance(given, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                self.close_connection = True
+                return self._send(400, b"not a question", "text/plain")
+            try:
+                answer = chats.lookup(given) if lookup else chats.stop(given) if self.path.endswith("stop") else chats.ask(given)
+                code = 200 if answer is not None else 202 if lookup else 404
+            except c.Refused as e:
+                code, answer = 409, {"error": str(e)}
+            self._send(code, json.dumps(answer).encode() if answer is not None else b"", "application/json")
+
     return Handler
 
 
-def serve(port: int = PORT, hosts: list[str] | None = None, history: bool = True, days: float = ss.DAYS, reports: list[str] | None = None) -> int:
+def serve(port: int = PORT, hosts: list[str] | None = None, history: bool = True, days: float = ss.DAYS, reports: list[str] | None = None, chat: bool = False) -> int:
     view = View(m.state_dir(), index=ss.Index(days=days, rules=f.check) if history else None, reports=reports)
     ThreadingHTTPServer.daemon_threads = True
     try:
@@ -270,6 +305,10 @@ def serve(port: int = PORT, hosts: list[str] | None = None, history: bool = True
     actual = httpd.server_address[1]
     if view.index:
         view.index.start()
+    if chat:
+        view.chats = c.Chats(view, actual)
+        if not view.chats.program:
+            print("--chat needs Claude Code, and no `claude` was found. The page works without it.\n", file=sys.stderr)
     print("Open this address in a browser:\n\n" + "".join(f"  https://{h}/#{view.token}\n" for h in hosts or [])
           + f"  http://localhost:{actual}/#{view.token}\n\n"
           + (f"The https address needs a proxy for that name, such as: tailscale serve --bg {actual}\n\n" if hosts else
@@ -283,6 +322,8 @@ def serve(port: int = PORT, hosts: list[str] | None = None, history: bool = True
         print()
     finally:
         httpd.server_close()
+        if view.chats:
+            view.chats.close()
         if view.index:
             view.index.stop()
     return 0

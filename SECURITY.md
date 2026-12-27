@@ -49,6 +49,12 @@ The parts of this project that touch a trust boundary:
   `agentsec monitor --web`. Its threat model is written at the top of `monitor.py`. Reading anything
   without the token, reaching the page under another host name, making it do anything but read,
   or text from a log, a session or a program running as code in the browser is in scope.
+* **`agentsec/ui/chat.py`**: with `--chat`, the console starts Claude Code to answer questions. Its
+  limits are written at the top of the file. Text in a session, a finding or a file that makes the
+  answering agent run a command, change a file, open an address or read outside the ticked project
+  is in scope. So is a question that is sent without someone pressing Send, a lookup without the key
+  of a question in progress, and any of this working without `--chat`. That planted text can make
+  an answer wrong is known, and so is that a ticked project's files are read without masking.
 * **`agentsec/sessions.py`**, **`findings.py`** and **`live.py`**: they read saved sessions and `/proc` for
   that console, which shows commands and their output to whoever holds its address. Writing any of
   it to disk, sending it anywhere else, or a session file that stops the console from reading the

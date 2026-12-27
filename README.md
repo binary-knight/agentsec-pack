@@ -294,6 +294,18 @@ A finding comes from what a command is made of, such as a private key's path giv
 
 What the page works out is held in memory and nothing is copied to disk. The monitor's own log starts again at 5 MB and keeps one older part. Saved sessions belong to the agents, so they are measured and never deleted.
 
+### Asking about what you see
+
+With `--chat`, the console has a panel that answers questions about it. Select any text, or use **Ask Claude about this** on a finding, a step, a session or a running agent, then ask whether it is a real problem, what happened before it or why the agent did it. The answer links the steps it rests on.
+
+```bash
+agentsec monitor --web --chat
+```
+
+It runs [Claude Code](https://code.claude.com) on the agents' machine under the account signed in there, so questions count toward that account's usage. This is the one part of the monitor that sends anything to a model provider: when you press Send, your question, what you picked and what the agent then looks up in the saved sessions go there. The panel shows what is picked before it is sent.
+
+The answering agent can only look things up. It has no shell, no web access and no way to change a file, and it gets the same masked text as the page. A checkbox, off for each new project, also lets it read the files in the folder a session worked in, except names that usually hold keys, such as `.env` and `*.pem`. A key in any other file there can be read and sent. What agents and web pages wrote can try to mislead it, so check the linked steps before acting on an answer. Conversations are kept in memory and are gone when the page restarts.
+
 ### Watching from another computer
 
 When the agents run on one machine and you sit at another, a desktop notification appears on the wrong screen. A browser on the other computer can open the console and turn its alerts into notifications there. On Windows, macOS or Linux, start it through the SSH connection you already have, then open the address it prints:
@@ -311,11 +323,11 @@ tailscale serve --bg 8766
 
 The first time, `tailscale serve` prints a link for turning on Serve and HTTPS certificates. If it is refused, run it with `sudo`. The certificate puts the machine's full name in a public list, and no more than that. `agentsec monitor --service --web --host NAME` prints a service that keeps the page up. Do not use `tailscale funnel`, which opens a page to the whole internet.
 
-The page listens on `127.0.0.1` only, and there is no option to open it to the network, so SSH or Tailscale does the login and the encryption. It is read-only, and the address holds a token without which nothing is shown. Whoever has that address can read your prompts, the agents' commands and their output. What looks like a key or a password is masked, and that cannot catch every form. The page says when the monitor has stopped or the connection is lost. Notifications arrive only while the page is open, in the background too, so installing it as an app from the browser's menu gives it a window of its own. The monitor has to be running as well: the page only shows what it found.
+The page listens on `127.0.0.1` only, and there is no option to open it to the network, so SSH or Tailscale does the login and the encryption. It is read-only, and the address holds a token without which nothing is shown. Whoever has that address can read your prompts, the agents' commands and their output, and with `--chat` can ask questions on your account. What looks like a key or a password is masked, and that cannot catch every form. The page says when the monitor has stopped or the connection is lost. Notifications arrive only while the page is open, in the background too, so installing it as an app from the browser's menu gives it a window of its own. The monitor has to be running as well: the page only shows what it found.
 
 ### What it needs and what it keeps
 
-It needs Linux. It finds Claude Code, Codex, Gemini CLI, Antigravity CLI, Aider, Cursor's CLI, OpenCode, Copilot CLI, OpenClaw and Grok by their process names, and `--agent NAME` adds another. It reads the logs of Claude Code and Codex only, on your machine, and sends nothing anywhere, except to a browser you connect to the console. Its own log keeps paths, setting names, host names, times and the path of the session file, never your prompts, the commands or file contents. `--no-history` turns the reading off, and then only where the file is counts.
+It needs Linux. It finds Claude Code, Codex, Gemini CLI, Antigravity CLI, Aider, Cursor's CLI, OpenCode, Copilot CLI, OpenClaw and Grok by their process names, and `--agent NAME` adds another. It reads the logs of Claude Code and Codex only, on your machine, and sends nothing anywhere, except to a browser you connect to the console and, with `--chat`, to your model provider when you ask a question. Its own log keeps paths, setting names, host names, times and the path of the session file, never your prompts, the commands or file contents. `--no-history` turns the reading off, and then only where the file is counts.
 
 **How well it does.** The code was frozen and then run on 60 cases it had not been tuned on: 32 attacks rebuilt from public reports and 28 ordinary changes. Scripts stood in for the agents and the malware. Four limits were set beforehand, and it met three.
 

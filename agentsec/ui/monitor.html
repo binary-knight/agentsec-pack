@@ -15,7 +15,7 @@
   <button id="menu" aria-controls="links" aria-expanded="false">Views</button>
   <div id="links"></div>
   <div id="state" role="status">Connecting</div>
-  <div id="tools"><span id="note"></span><button id="alerts" hidden>Turn on alerts</button></div>
+  <div id="tools"><span id="note"></span><button id="alerts" hidden>Turn on alerts</button><button id="talk" class="askit" aria-expanded="false" aria-controls="chat">Ask Claude</button></div>
 </nav>
 <div id="page">
   <header>
@@ -29,6 +29,19 @@
   <div id="error" role="alert" hidden></div>
   <main id="main" tabindex="-1"></main>
 </div>
+<section id="chat" aria-label="Ask Claude" hidden>
+  <div id="chathead"><h2>Ask Claude</h2><button id="fresh">New conversation</button><button id="taller" aria-pressed="false">Full height</button><button id="shut">Close</button></div>
+  <form id="question">
+    <div id="picked"></div>
+    <div id="ideas" class="bar"></div>
+    <textarea id="words" rows="2" maxlength="8000" aria-label="Your question" placeholder="What do you want to know?"></textarea>
+    <label id="files" hidden><input type="checkbox"><span></span></label>
+    <div class="bar"><button class="main" id="send">Send</button><button type="button" id="halt" hidden>Stop</button><span id="refused" role="alert"></span></div>
+    <p class="muted" id="where"></p>
+  </form>
+  <div id="talked" tabindex="0" aria-label="Conversation"></div>
+</section>
+<button id="askthis" hidden>Ask about this</button>
 <div id="tip" hidden></div>
 <script src="/monitor.js"></script>
 </body>
