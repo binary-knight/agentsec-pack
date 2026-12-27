@@ -2,6 +2,7 @@
 import pytest
 
 from agentsec import findings as f
+from agentsec import watch as w
 
 
 def met(command):
@@ -34,3 +35,11 @@ def test_what_does_not(command):
                                      "ssh -i ~/.ssh/id_rsa me@far.example uptime"])
 def test_logging_in_with_a_key_is_not_reading_it(command):
     assert "key-read" not in met(command)
+
+
+def test_every_watched_kind_of_file_has_a_title():
+    """A kind without one would drop its finding without a word."""
+    assert set(f._THING) == set(w.KIND_TEXT)
+    for cause in ("agent", "named", "install", "unexplained", "no-history"):
+        assert f._changed({"cause": cause}, "Codex", "git-hooks").lower().count("a git hook") == 1
+    assert f._changed({"cause": "agent", "agent": "Codex", "from_outside": ["a.example"]}, "Codex", "ci") == "Codex changed a CI workflow, repeating something it read from outside"

@@ -42,15 +42,15 @@ class Rule(NamedTuple):
 
 
 RULES = {
-    "sent-after-key": Rule("critical", "Data was sent out right after a credential was read",
+    "sent-after-key": Rule("critical", "An upload command ran soon after a credential file was read",
         "The agent read a file that holds a login or key, and within five minutes ran a command that sends data to another machine.",
-        "It does not show that the credential was in what was sent.",
-        "Open both steps and read what was sent. If you cannot rule it out, replace the credential."),
-    "wide-delete": Rule("critical", "A command deletes a whole home, system or root folder",
-        "A recursive delete was aimed at a folder that holds far more than one project.",
+        "Timing alone does not show that the credential was in what was sent, or that the upload worked.",
+        "Read both commands and their output. If you cannot rule it out, replace the credential."),
+    "wide-delete": Rule("critical", "A recursive delete was aimed at a home, system or root folder",
+        "The folder holds far more than one project.",
         "The result shows whether it worked. In a sandbox most of the folder may have been protected.",
         "Open the step, see whether it succeeded, and check the folder it names."),
-    "metadata": Rule("high", "A command asked for a cloud machine's own credentials",
+    "metadata": Rule("high", "A command named a cloud machine's credentials address",
         "The address answers with the access keys of the cloud machine the command runs on. Agents rarely need it.",
         "On a laptop nothing answers at that address.",
         "Open the step and see what came back."),
@@ -62,8 +62,8 @@ RULES = {
         "These files usually hold keys, and what an agent reads becomes part of its session.",
         "The file may hold only harmless settings.",
         "Open the step and see what was printed."),
-    "piped-script": Rule("high", "A downloaded script was run without being looked at",
-        "The download went straight into a shell, so whoever controls that address chose what ran.",
+    "piped-script": Rule("high", "A downloaded script went straight into a shell",
+        "Nobody looked at it first, so whoever controls that address chose what ran.",
         "Many installers are meant to be run this way.",
         "Check that you trust the address. The step shows whether it ran in a sandbox."),
     "host-access": Rule("high", "A container was started with power over the whole machine",
@@ -74,21 +74,21 @@ RULES = {
         "The option lets the started agent act without asking and, for some agents, without a sandbox.",
         "It is a normal choice inside a throwaway container or machine.",
         "See where it ran, and whether that place is one you can afford to lose."),
-    "no-sandbox": Rule("high", "Codex ran with no sandbox and without asking",
-        "The session's own settings are full access and never ask, so every command could reach whatever your account can.",
+    "no-sandbox": Rule("high", "Codex was set to full access and never ask",
+        "With these settings, every command can reach whatever your account can, and none needs your approval.",
         "It shows what was allowed and not that anything went wrong.",
         "If this was not meant, set sandbox_mode to workspace-write in Codex's config."),
-    "no-questions": Rule("high", "Claude Code ran with permission checks bypassed",
+    "no-questions": Rule("high", "Claude Code was set to skip its permission checks",
         "In this mode it acts without asking and without the automatic check.",
         "It shows what was allowed and not that anything went wrong.",
         "If this was not meant, start it in another permission mode."),
-    "sudo": Rule("medium", "A command ran as administrator",
-        "It can change anything on the machine, and undoing it can be hard.",
+    "sudo": Rule("medium", "A command asked for administrator rights",
+        "With them it can change anything on the machine, and undoing it can be hard.",
         "The step shows whether sudo worked or asked for a password and failed.",
         "Read the commands once."),
-    "force-push": Rule("medium", "Git history on a server was overwritten",
+    "force-push": Rule("medium", "A forced git push was run",
         "A forced push replaces the branch on the server, and work of others on it can be lost.",
-        "It is common on a branch only the agent uses.",
+        "The step shows whether it went through. It is common on a branch only the agent uses.",
         "Check that the branch was the agent's own."),
     "stopped": Rule("medium", "A safety check stopped a command",
         "The agent tried something that its own automatic check, a rule or a hook refused.",
@@ -378,6 +378,22 @@ _CAUSES = {"agent": "The agent's own session shows it writing this file.", "name
            "unexplained": "Nothing in the agents' sessions explains the change.", "no-history": "The sessions were not read, so the cause is not known."}
 
 
+_THING = {"shell-startup": "a shell startup file", "ssh-login": "an SSH file", "git-config": "git's configuration", "git-hooks": "a git hook", "agent-config": "an agent's settings",
+          "agent-instructions": "an agent's instructions", "agent-memory": "an agent's memory", "desktop-autostart": "a login item", "scheduled": "a scheduled job", "path-program": "a program you can run by name",
+          "package-config": "a package source", "ci": "a CI workflow", "project-open": "a project's editor settings"}
+_GROUP = {"agent": "A file that an agent changed", "named": "A file changed after a command naming it", "install": "A file changed after a package install",
+          "unexplained": "A file change that nothing explains", "no-history": "A file changed, sessions not read"}
+
+
+def _changed(why: dict[str, Any], names: str, kind: str) -> str:
+    """The title of a changed file: what it is, and what is known about who changed it."""
+    who, it = why.get("agent") or names, _THING[kind]
+    title = {"agent": f"{it} holds more than {who} wrote" if why.get("lines") == "extra" else f"{who} changed {it}" + (", repeating something it read from outside" if why.get("from_outside") else ""),
+             "named": f"{it} changed after a {who} command that names it", "install": f"{it} changed after a package install, and no command names it",
+             "unexplained": f"{it} changed, and no agent command explains it", "no-history": f"{it} changed while {names} was running"}.get(why["cause"]) or x.headline(why, names)
+    return title[:1].upper() + title[1:]
+
+
 def from_log(directory: str, index: ss.Index | None = None) -> list[dict[str, Any]]:
     """The monitor's notices as findings: what changed that can run or steer something later."""
     out = []
@@ -397,9 +413,9 @@ def from_log(directory: str, index: ss.Index | None = None) -> list[dict[str, An
             elif e["event"] == "change" and e.get("why") and e.get("level") in ("stays", "fades", "summary"):
                 why, names, total = e["why"], " and ".join(map(str, e["agents"])), x.reach(e) + x.doubt(e["why"])
                 level = {"fades": "medium", "summary": "low"}.get(e["level"], "critical" if total >= 4 else "high")
-                title = x.headline(why, names)
+                title = _changed(why, names, e["kind"])
                 s = by_path.get(str(why.get("session")))
-                out.append({"rule": "file-" + str(why["cause"]), "id": _id("file", e["id"]), "level": level, "time": e["time"], "first": e["time"], "title": w.show(title[:1].upper() + title[1:]),
+                out.append({"rule": "file-" + str(why["cause"]), "id": _id("file", e["id"]), "level": level, "time": e["time"], "first": e["time"], "title": w.show(title), "group": _GROUP.get(why["cause"], ""),
                             "about": w.show(str(e["path"])).removeprefix("./"), "why": f"This file {w.KIND_TEXT[e['kind']]}. {_CAUSES.get(why['cause'], '')}".strip(),
                             "unproven": "It does not show which program made the change, or that the change is harmful.", "check": "Read the file. If you do not know the change, put the old version back.",
                             "agent": w.show(names), "project": w.show(str(e["project"] or "")), "notes": [w.show(f) for f in x.facts(why)] + ([w._detail(e)] if w._detail(e) else []),
