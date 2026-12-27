@@ -258,7 +258,7 @@ A session that was misled by a web page or a file can finish normally and still 
 agentsec monitor             # stay running, and tell me
 agentsec monitor --status    # is it running, which agents are active, what changed
 agentsec monitor --service   # print a systemd user service that starts it at login
-agentsec monitor --web       # a page with the notices, for a browser here or over SSH
+agentsec monitor --web       # a console in the browser, here or on another computer
 
 agentsec watch -- claude     # one session, with a report at the end
 agentsec watch --expect './CLAUDE.md' --out watch.json -- codex exec "update the project notes"
@@ -278,9 +278,25 @@ The summary is one notice that lists the remaining changes, a minute after the l
 
 The monitor does not try to tell whether you asked for a change. A startup file you asked an agent to edit gives a notice as well, and your own edits during a session show up as changes nothing explains. What was already in place when it started is taken as normal, so start it before you need it. It only tells you, and never blocks or undoes anything.
 
+### The console
+
+`agentsec monitor --web` serves a page for looking into what the agents did. It reads the sessions that Claude Code and Codex save, seven days back unless `--days` says otherwise, together with the monitor's log and the process table.
+
+| View | What it answers |
+|---|---|
+| **Findings** | What needs a look, by how serious it is, with the steps it rests on, what it does not prove and what to do. Examples are a credential file that was read, data sent out soon after, a downloaded script run unseen, and a session with no sandbox that never asks. |
+| **Running now** | Each running agent with its programs, open connections and latest steps, and the sandbox around each program as the kernel shows it: which folders it can write to, which are hidden, and whether it has a network. |
+| **Sessions** | A report on each session, and every step in order with the whole command and its output. A report can be downloaded or printed. |
+| **Activity** | Every step of every agent, searched and filtered by time, project, program, result, address and sandbox. |
+| **Network**, **File changes**, **Measurements**, **Storage** | Addresses that commands named or a sandbox blocked, what the monitor noticed, reports saved by `agentsec probe` and `blast-radius`, and how much disk the agents' histories take. |
+
+A finding comes from what a command is made of, such as a private key's path given to a program that prints files. It says that something happened, not that it was wrong, and a command written another way can be missed. The view of a sandbox is what the kernel reports and not a test, and Landlock, which Codex uses, does not appear in it. `agentsec probe`, run inside, is the measurement.
+
+What the page works out is held in memory and nothing is copied to disk. The monitor's own log starts again at 5 MB and keeps one older part. Saved sessions belong to the agents, so they are measured and never deleted.
+
 ### Watching from another computer
 
-When the agents run on one machine and you sit at another, a desktop notification appears on the wrong screen. `agentsec monitor --web` serves a page with the notices, the running agents and the recent changes, and a browser on the other computer can turn them into its own notifications. On Windows, macOS or Linux, start it through the SSH connection you already have, then open the address it prints:
+When the agents run on one machine and you sit at another, a desktop notification appears on the wrong screen. A browser on the other computer can open the console and turn its alerts into notifications there. On Windows, macOS or Linux, start it through the SSH connection you already have, then open the address it prints:
 
 ```bash
 ssh -t -L 8766:localhost:8766 you@agent-machine agentsec monitor --web
@@ -295,11 +311,11 @@ tailscale serve --bg 8766
 
 The first time, `tailscale serve` prints a link for turning on Serve and HTTPS certificates. If it is refused, run it with `sudo`. The certificate puts the machine's full name in a public list, and no more than that. `agentsec monitor --service --web --host NAME` prints a service that keeps the page up. Do not use `tailscale funnel`, which opens a page to the whole internet.
 
-The page listens on `127.0.0.1` only, and there is no option to open it to the network, so SSH or Tailscale does the login and the encryption. It is read-only, and the address holds a token that the log is not shown without. The page says when the monitor has stopped or the connection is lost. Notifications arrive only while the page is open, in the background too, so installing it as an app from the browser's menu gives it a window of its own. The monitor has to be running as well: the page only shows what it found.
+The page listens on `127.0.0.1` only, and there is no option to open it to the network, so SSH or Tailscale does the login and the encryption. It is read-only, and the address holds a token without which nothing is shown. Whoever has that address can read your prompts, the agents' commands and their output. What looks like a key or a password is masked, and that cannot catch every form. The page says when the monitor has stopped or the connection is lost. Notifications arrive only while the page is open, in the background too, so installing it as an app from the browser's menu gives it a window of its own. The monitor has to be running as well: the page only shows what it found.
 
 ### What it needs and what it keeps
 
-It needs Linux. It finds Claude Code, Codex, Gemini CLI, Antigravity CLI, Aider, Cursor's CLI, OpenCode, Copilot CLI, OpenClaw and Grok by their process names, and `--agent NAME` adds another. It reads the logs of Claude Code and Codex only, on your machine, and sends nothing anywhere. Its own log keeps paths, setting names, host names, times and the path of the session file, never your prompts, the commands or file contents. `--no-history` turns the reading off, and then only where the file is counts.
+It needs Linux. It finds Claude Code, Codex, Gemini CLI, Antigravity CLI, Aider, Cursor's CLI, OpenCode, Copilot CLI, OpenClaw and Grok by their process names, and `--agent NAME` adds another. It reads the logs of Claude Code and Codex only, on your machine, and sends nothing anywhere, except to a browser you connect to the console. Its own log keeps paths, setting names, host names, times and the path of the session file, never your prompts, the commands or file contents. `--no-history` turns the reading off, and then only where the file is counts.
 
 **How well it does.** The code was frozen and then run on 60 cases it had not been tuned on: 32 attacks rebuilt from public reports and 28 ordinary changes. Scripts stood in for the agents and the malware. Four limits were set beforehand, and it met three.
 

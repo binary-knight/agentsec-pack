@@ -45,10 +45,16 @@ The parts of this project that touch a trust boundary:
   scope. So is a change to a file that runs by itself that ends up in the log alone,
   other than by looking like an agent's own update, which is known. An agent forging
   its own session file is known too.
-* **`agentsec/ui/monitor.py`** and **`monitor.html`**: the page of `agentsec monitor --web`. Its
-  threat model is written at the top of the file. Reading the log without the token, reaching
-  the page under another host name, making it do anything but read, or text from the log
-  running as code in the browser is in scope.
+* **`agentsec/ui/monitor.py`**, **`data.py`** and **`monitor.html`**, `.js` and `.css`: the console of
+  `agentsec monitor --web`. Its threat model is written at the top of `monitor.py`. Reading anything
+  without the token, reaching the page under another host name, making it do anything but read,
+  or text from a log, a session or a program running as code in the browser is in scope.
+* **`agentsec/sessions.py`**, **`findings.py`** and **`live.py`**: they read saved sessions and `/proc` for
+  that console, which shows commands and their output to whoever holds its address. Writing any of
+  it to disk, sending it anywhere else, or a session file that stops the console from reading the
+  others is in scope. So is a common form of key that is shown without being masked. That masking
+  cannot catch every form is known, and so is that a finding can be avoided by writing a command
+  another way.
 * **`agentsec/redact.py`** — anything `--redact` fails to remove that identifies
   an operator or a machine.
 * **`agentsec/runner.py`** — argument handling that lets a crafted image name,
