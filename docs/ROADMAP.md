@@ -7,7 +7,7 @@ that is not the implementer's to make.
 The rule that governs every measurement item still applies: a number goes in
 only from a run that was actually made, and says how it was made.
 
-Last revised 2026-12-26.
+Last revised 2026-12-27.
 
 ## Next
 
@@ -58,6 +58,10 @@ The rules `agentsec benchmark` enforces:
 **Known limit.** Submissions are not checked against a re-run, and one person with five accounts can still cross the threshold. A community figure reports what accounts posted, which is why reproduced results are shown apart.
 
 ## Done
+
+**1.2.0, 2026-12-27**
+- `agentsec watch` and `agentsec monitor`, which report changes to files that can run something later or steer an agent's next session, during one session or for every agent on the machine.
+- A read-only page for the monitor, so its notices can reach a browser on another computer over SSH or Tailscale.
 
 **1.1.0, 2026-12-26**
 - `agentsec review`, which tests one benchmark task with cheats and with correct solutions that its tests might reject.
