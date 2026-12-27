@@ -60,7 +60,7 @@ def test_what_the_page_is_given(web):
     assert status == 200 and s["host"] == "laptop" and s["running"]
     assert s["agents"] == [{"name": "Claude Code", "folder": "/w/app", "count": 2}]
     by = {r["id"].split("-")[0]: r for r in s["rows"]}
-    assert (by["1"]["level"], by["1"]["path"], by["1"]["waiting"]) == ("stays", "changed ~/.bashrc", False)
+    assert (by["1"]["level"], by["1"]["path"], by["1"]["change"], by["1"]["waiting"]) == ("stays", "~/.bashrc", "changed", False)
     assert by["1"]["title"] == "A file changed and no agent command explains it" and "lines: 3" in by["1"]["what"] and "evil.example" in by["1"]["facts"][0]
     assert by["2"]["waiting"] and by["summary"]["title"].startswith("2 changes")
 

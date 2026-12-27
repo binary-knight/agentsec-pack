@@ -94,7 +94,7 @@ def row(e: dict[str, Any]) -> dict[str, Any] | None:
         else:
             title = "Expected" if e["expected"] else "Not explained yet" if names else "No agent was running"
         out = {"id": e["id"], "time": e["time"], "level": e.get("level") or "log", "waiting": bool(names and not e["expected"] and not why),
-               "title": title[:1].upper() + title[1:], "path": f"{e['change']} {e['path']}", "what": w.KIND_TEXT[e["kind"]] + (f" ({detail})" if detail else ""),
+               "title": title[:1].upper() + title[1:], "path": str(e["path"]), "change": str(e["change"]), "what": w.KIND_TEXT[e["kind"]] + (f" ({detail})" if detail else ""),
                "project": e["project"] or "", "agents": names, "facts": x.facts(why) if why else []}
         if why and why.get("session"):
             out["facts"].append("Session: " + str(why["session"]))
