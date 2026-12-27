@@ -5,130 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>agentsec monitor</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="data:,">
-<style>
-:root{--paper:#E9EDEF;--surface:#fff;--ink:#0E161B;--muted:#5A6B76;--rule:#C7D2D8;--ok:#0E7263;--stays:#A81E15;--fades:#B45309;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--paper:#0C1317;--surface:#131D22;--ink:#E2E9ED;--muted:#93A5B0;--rule:#25333B;--ok:#3FBFA8;--stays:#F0776C;--fades:#E0983F}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
-header{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--rule);padding:14px 24px;display:flex;gap:8px 20px;align-items:center;flex-wrap:wrap}
-h1{font-size:16px;margin:0}
-h2{font-size:13px;color:var(--muted);margin:26px 0 8px;font-weight:600}
-main{max-width:980px;margin:0 auto;padding:4px 24px 60px}
-#state{font-weight:600}
-#state.ok{color:var(--ok)} #state.bad{color:var(--stays)}
-button{font:inherit;padding:5px 14px;border:1px solid var(--rule);background:var(--surface);color:var(--ink);cursor:pointer}
-button.main{background:var(--ok);border-color:var(--ok);color:var(--surface);font-weight:600}
-:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
-#tools{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}
-.row{background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--rule);padding:10px 14px;margin-bottom:6px}
-.row.stays{border-left-color:var(--stays)} .row.fades{border-left-color:var(--fades)}
-.row.new{outline:2px solid var(--fades)}
-.head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
-.title{font-weight:600}
-.when{margin-left:auto;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.path{font-family:ui-monospace,Consolas,monospace;font-size:13.5px;overflow-wrap:anywhere}
-.sub{color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
-.level{font-size:12px;color:var(--muted)}
-#agents{display:flex;flex-wrap:wrap;gap:6px}
-#agents span{background:var(--surface);border:1px solid var(--rule);padding:3px 10px;font-size:13.5px;overflow-wrap:anywhere}
-</style>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/monitor.css">
 </head>
 <body>
-<header>
-  <h1>agentsec monitor<span id="host"></span></h1>
-  <span id="state" role="status">Connecting</span>
-  <div id="tools"><span id="note"></span><button id="alerts" class="main" hidden>Turn on alerts</button><button id="seen" hidden>Mark all as read</button></div>
-</header>
-<main>
-  <h2>Notices</h2><div id="need"></div>
-  <h2>Agents running now</h2><div id="agents"></div>
-  <h2>Everything else</h2><div id="rest"></div>
-</main>
-<script>
-"use strict";
-const $ = id => document.getElementById(id);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
-if (location.hash.length > 1) { save("token", location.hash.slice(1)); history.replaceState(null, "", "/") }
-const token = load("token", "");
-let told = load("told", null), read = new Set(load("read", [])), known = "", host = "", last = null, up = null, lost = false;
-
-// Text from the log is written by the machine being watched, so it is only ever set as text.
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
-
-function tell(title, body, stay, tag) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const n = new Notification(title, { body, tag, requireInteraction: stay });
-  n.onclick = () => { window.focus(); n.close() };
-}
-
-function draw(s) {
-  host = s.host;
-  $("host").textContent = " on " + s.host;
-  $("state").textContent = s.running ? "Running" : "The monitor is not running, so nothing is being checked";
-  $("state").className = s.running ? "ok" : "bad";
-  $("agents").replaceChildren(...(s.agents.length ? s.agents.map(a => el("span", "", a.name + (a.count > 1 ? " ×" + a.count : "") + (a.folder ? "  " + a.folder : ""))) : [el("span", "", "none")]));
-  const make = r => {
-    const d = el("div", "row " + r.level + (loud(r) && !read.has(r.id) ? " new" : "")), h = el("div", "head");
-    h.append(el("span", "title", r.title), el("span", "level", { summary: "summary", log: "log only" }[r.level] || ""), el("span", "when", new Date(r.time * 1000).toLocaleString()));
-    d.append(h);
-    if (r.path) d.append(el("div", "path", r.path));
-    d.append(el("div", "sub", r.what + (r.project ? "  in " + r.project : "")));
-    for (const f of r.facts) d.append(el("div", "sub", f));
-    return d;
-  };
-  const rows = [...s.rows].reverse(), need = rows.filter(loud), rest = rows.filter(r => !loud(r)), unread = need.filter(r => !read.has(r.id)).length;
-  $("need").replaceChildren(...(need.length ? need.map(make) : [el("div", "sub", "None.")]));
-  $("rest").replaceChildren(...(rest.length ? rest.map(make) : [el("div", "sub", "None.")]));
-  $("seen").hidden = !unread;
-  document.title = (unread ? "(" + unread + ") " : "") + "agentsec monitor" + (s.running ? "" : " - NOT RUNNING");
-  buttons();
-}
-const loud = r => r.level === "stays" || r.level === "fades";
-
-function news(s) {
-  // The first time this browser sees the page, what is already there is old.
-  const done = s.rows.filter(r => !r.waiting);
-  const fresh = told === null ? [] : done.filter(r => !told.includes(r.id) && (loud(r) || r.level === "sent"));
-  told = done.map(r => r.id); save("told", told);
-  if (fresh.length > 3) tell(`${fresh.length} notices on ${s.host}`, fresh.slice(-4).map(r => r.path || r.title).join("\n"), fresh.some(r => r.level === "stays"), "many" + fresh.at(-1).id);
-  else for (const r of fresh) tell(r.title + " (" + s.host + ")", [r.path, r.what, ...r.facts.filter(f => !f.startsWith("Session: "))].filter(Boolean).join("\n"), r.level === "stays", r.id);
-  if (up === true && !s.running) tell("The monitor on " + s.host + " has stopped", "Nothing is being checked until it is started again.", true, "down");
-  up = s.running;
-}
-
-function buttons() {
-  const p = "Notification" in window ? Notification.permission : "none";
-  $("alerts").hidden = p !== "default";
-  $("note").textContent = p === "granted" ? "Alerts are on" : p === "denied" ? "Alerts are blocked for this address in the browser's settings" : p === "none" ? "This browser cannot show alerts" : "";
-}
-$("alerts").onclick = async () => { if (await Notification.requestPermission() === "granted") tell("Alerts are on", "They appear while this page is open, also in the background.", false, "on"); buttons() };
-$("seen").onclick = () => { read = new Set(last.rows.filter(loud).map(r => r.id)); save("read", [...read]); draw(last) };
-
-async function listen() {
-  let failed = 0;
-  for (;;) {
-    try {
-      const gone = new AbortController(), t = setTimeout(() => gone.abort(), 60000);
-      const r = await fetch("/api/state?known=" + encodeURIComponent(known), { headers: { "X-Agentsec-Token": token }, signal: gone.signal, cache: "no-store" });
-      if (r.status === 401) { clearTimeout(t); $("state").textContent = "Open the full address that agentsec monitor --web printed"; $("state").className = "bad"; return }
-      const s = await r.json(); clearTimeout(t);
-      if (!r.ok) throw new Error(r.status);
-      failed = 0; lost = false; known = s.version; last = s; news(s); draw(s);
-    } catch {
-      known = "";
-      if (++failed >= 3 && !lost) { lost = true; tell("Lost contact with " + (host || "the monitor"), "Alerts cannot reach this computer until the connection is back.", true, "lost") }
-      $("state").textContent = "No connection to the agents' machine"; $("state").className = "bad";
-      document.title = "NO CONNECTION - agentsec monitor";
-      await new Promise(r => setTimeout(r, 4000));
-    }
-  }
-}
-buttons();
-// Chrome does not freeze a hidden page that holds a lock.
-if (navigator.locks) navigator.locks.request("agentsec-" + Math.random(), () => new Promise(() => {}));
-listen();
-</script>
+<a class="skip" href="#main">Skip to the content</a>
+<nav id="nav" aria-label="Views"><div id="brand">agentsec<span id="host"></span></div><div id="links"></div><div id="state" role="status">Connecting</div></nav>
+<div id="page">
+  <header>
+    <h1 id="title"></h1>
+    <form id="find" role="search"><input id="q" type="search" placeholder="Search every step" aria-label="Search every step" autocomplete="off" maxlength="200"><kbd>/</kbd></form>
+    <div id="range" role="group" aria-label="Time shown"></div>
+    <div id="tools"><span id="note"></span><button id="alerts" class="main" hidden>Turn on alerts</button></div>
+  </header>
+  <div id="banner" hidden></div>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="tip" hidden></div>
+<script src="/monitor.js"></script>
 </body>
 </html>

@@ -1,16 +1,18 @@
-"""A page that shows what `agentsec monitor` found, for a browser on this machine or at the other end of an SSH tunnel.
+"""The console of `agentsec monitor --web`: what the agents do, what holds them in and what needs a look, in a browser on this
+machine or at the other end of an SSH tunnel or a private network.
 
-It is read-only: it reads the monitor's log and the process table, and accepts nothing that changes anything. The monitor
-itself runs on its own and does not know about it.
+It is read-only: it reads the monitor's log, the agents' saved sessions, the process table and saved measurements, and
+accepts nothing that changes anything. The monitor itself runs on its own and does not know about it.
 
 * It binds 127.0.0.1 and there is no option for another address. To read it from another computer, something that does the
   encryption and the login has to bring the request here: an SSH tunnel, or a private network's own proxy such as
   `tailscale serve`. Both also give the browser an address on which it allows notifications, which plain http:// is not.
-* What the log holds is only given to a request with the token. The token is in the part of the address after "#", which a
-  browser does not send, and it is kept in the monitor's own folder, so that a bookmark goes on working.
+* Nothing but the empty page is given to a request without the token. The token is in the part of the address after "#",
+  which a browser does not send, and it is kept in the monitor's own folder, so that a bookmark goes on working.
 * The Host header must name this machine, as localhost or as a name given with --host. A hostile page whose own name
   resolves to 127.0.0.1 is refused (DNS rebinding).
-* No CORS header is sent, and the page may load nothing from elsewhere.
+* No CORS header is sent, and the page may load nothing from elsewhere and run no script but its own file. What agents
+  wrote and what commands printed is only ever set as text.
 
 The request for news is answered when there is some, or after 25 seconds. A browser slows down the timers of a page in the
 background, but not the answer to a request.
@@ -22,19 +24,25 @@ import os
 import secrets
 import socket
 import sys
+import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from typing import Any
 
 from .. import explain as x
+from .. import findings as f
+from .. import live
 from .. import monitor as m
+from .. import sessions as ss
 from .. import watch as w
+from . import data
 
 PORT = 8766
 WAIT = 25.0             # seconds a request for news is held open
 SHOWN = 300             # changes sent to the page
-CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; manifest-src 'self'; "
+CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; manifest-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 ICON = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='#0E7263'/>"
         "<path d='M6 17h5l3-8 5 15 3-7h4' fill='none' stroke='#fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>")
@@ -95,19 +103,88 @@ def row(e: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class View:
-    def __init__(self, directory: str, host: str | None = None):
+    def __init__(self, directory: str, host: str | None = None, index: ss.Index | None = None, reports: list[str] | None = None):
         self.directory = directory
         self.token = token(directory)
         self.host = host or socket.gethostname()
+        self.index = index              # None when the sessions are not to be read
+        self.reports = data.Reports(reports)
+        self._kept: dict[str, tuple[Any, float, Any]] = {}
+        self._lock = threading.Lock()
+
+    def _keep(self, name: str, stamp: Any, seconds: float, make: Any) -> Any:
+        """The answer from before when nothing has changed since, or when it is only seconds old. Many open pages ask the same."""
+        with self._lock:
+            old = self._kept.get(name)
+            if old and time.monotonic() - old[1] < (60 if stamp is not None and old[0] == stamp else seconds):
+                return old[2]
+            new = make()
+            if len(self._kept) > 60:
+                self._kept.clear()
+            self._kept[name] = (stamp, time.monotonic(), new)
+            return new
+
+    def _stamp(self) -> tuple[str, int]:
+        return self._log_stamp(), self.index.version if self.index else 0
+
+    def findings(self) -> list[dict[str, Any]]:
+        return self._keep("findings", self._stamp(), 2.0, lambda: f.everything(self.directory, self.index))
+
+    def urgent(self) -> list[dict[str, Any]]:
+        """What the sessions show that is worth an alert, while it is new. The log's own notices are alerts already."""
+        return [{k: e[k] for k in ("id", "level", "title", "about", "project", "agent", "time")} for e in (self.findings() if self.index and self.index.ready else [])
+                if e["source"] == "session" and e["level"] in ("critical", "high") and e["time"] > time.time() - 900 and e["first"] > time.time() - 900]
+
+    def about(self) -> dict[str, Any]:
+        i = self.index
+        return {"host": self.host, "running": m.running(self.directory), "sessions": None if i is None else {
+            "ready": i.ready, "part": round(i.read / i.total, 3) if i.total and not i.ready else 1.0, "days": i.days, "count": len(i.sessions), "skipped": i.skipped, "error": w.show(i.error)}}
+
+    def ask(self, what: str, given: dict[str, str]) -> Any:
+        """The answer to one question of the page, or None when there is no such thing."""
+        i = self.index
+        if what == "findings":
+            return {"rows": self.findings(), **self.about()}
+        if what == "live":
+            return self._keep("live", None, 1.0, lambda: (time.time(), live.look(i)))[1] | self.about()
+        if what == "storage":
+            return self._keep("storage", None, 60.0, lambda: data.storage(i, self.directory))
+        if what == "reports":
+            return self._keep("reports", None, 5.0, lambda: self.reports.list(i))
+        if what == "report":
+            found = self.reports.all(i).get(given.get("id", ""))
+            return {**found[1], "path": ss.short(found[0], 400)} if found else None
+        if i is None:
+            return {"off": True} if what in ("overview", "steps", "sessions", "network", "session", "step", "document") else None
+        key = what + json.dumps(given, sort_keys=True)
+        if what in ("overview", "steps", "network"):
+            make = {"overview": data.overview, "steps": data.steps, "network": data.network}[what]
+            return self._keep(key, i.version, 5.0 if what != "steps" else 1.0, lambda: make(i, given)) | {"about": self.about()}
+        if what == "sessions":
+            return self._keep(key, self._stamp(), 5.0, lambda: data.session_list(i, self.directory, given)) | {"about": self.about()}
+        s = i.ids.get(given.get("id", ""))
+        if s is None:
+            return None
+        if what == "session":
+            return self._keep(key, self._stamp(), 3.0, lambda: data.session(i, self.directory, s))
+        if what == "document":
+            return {"text": data.report(i, self.directory, s)}
+        if what == "step":
+            e = s.event(int(data.number(given.get("n"), 0, 1 << 40, -1)))
+            return i.detail(s, e) if e else None
+        return None
 
     def version(self) -> str:
-        """Changes whenever there is something new to show."""
+        """Changes whenever there is something new to tell."""
+        return "-".join([self._log_stamp(), str(int(m.running(self.directory))), *(e["id"][:8] for e in self.urgent())])
+
+    def _log_stamp(self) -> str:
         try:
             st = os.stat(os.path.join(self.directory, "monitor.jsonl"))
             log = f"{st.st_ino}-{st.st_size}"
         except OSError:
             log = "none"
-        return f"{log}-{int(m.running(self.directory))}"
+        return log
 
     def state(self) -> dict[str, Any]:
         version = self.version()
@@ -119,7 +196,7 @@ class View:
             for a in m.find_agents(m.AGENTS):
                 key = (a["name"], w.show(a["cwd"] or ""))
                 agents[key] = agents.get(key, 0) + 1
-        return {"version": version, "host": self.host, "running": m.running(self.directory), "rows": rows,
+        return {"version": version, "host": self.host, "running": m.running(self.directory), "rows": rows, "urgent": self.urgent(),
                 "agents": [{"name": n, "folder": f, "count": c} for (n, f), c in sorted(agents.items())]}
 
     def wait(self, known: str) -> dict[str, Any]:
@@ -131,8 +208,9 @@ class View:
 
 def make_handler(view: View, hosts: list[str] | None = None):
     names = {"localhost", "127.0.0.1", *(h.lower().rstrip(".") for h in hosts or [])}
-    page = resources.files("agentsec").joinpath("ui/monitor.html").read_bytes()
-    static = {"/": (page, "text/html; charset=utf-8"), "/icon.svg": (ICON.encode(), "image/svg+xml"),
+    file = resources.files("agentsec").joinpath
+    static = {"/": (file("ui/monitor.html").read_bytes(), "text/html; charset=utf-8"), "/monitor.js": (file("ui/monitor.js").read_bytes(), "text/javascript; charset=utf-8"),
+              "/monitor.css": (file("ui/monitor.css").read_bytes(), "text/css; charset=utf-8"), "/icon.svg": (ICON.encode(), "image/svg+xml"),
               "/manifest.webmanifest": (json.dumps(MANIFEST).encode(), "application/manifest+json")}
 
     class Handler(BaseHTTPRequestHandler):
@@ -158,21 +236,26 @@ def make_handler(view: View, hosts: list[str] | None = None):
             path, _, query = self.path.partition("?")
             if path in static:
                 return self._send(200, *static[path])
-            if path != "/api/state":
+            if not path.startswith("/api/"):
                 return self._send(404, b"not found", "text/plain")
             given = (self.headers.get("X-Agentsec-Token") or "").encode("utf-8", "replace")
             if not secrets.compare_digest(given, view.token.encode()):
                 return self._send(401, b"missing or wrong token", "text/plain")
+            given = dict(urllib.parse.parse_qsl(query[:4000], max_num_fields=30))
+            what = path.removeprefix("/api/")
             try:
-                self._send(200, json.dumps(view.wait(query.removeprefix("known="))).encode(), "application/json")
+                answer = view.wait(given.get("known", "")) if what == "state" else view.ask(what, given)
+                if answer is None:
+                    return self._send(404, b"not found", "text/plain")
+                self._send(200, json.dumps(answer).encode(), "application/json")
             except (BrokenPipeError, ConnectionResetError):
                 pass        # the page was closed while it waited
 
     return Handler
 
 
-def serve(port: int = PORT, hosts: list[str] | None = None) -> int:
-    view = View(m.state_dir())
+def serve(port: int = PORT, hosts: list[str] | None = None, history: bool = True, days: float = ss.DAYS, reports: list[str] | None = None) -> int:
+    view = View(m.state_dir(), index=ss.Index(days=days, rules=f.check) if history else None, reports=reports)
     ThreadingHTTPServer.daemon_threads = True
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(view, hosts))
@@ -181,17 +264,21 @@ def serve(port: int = PORT, hosts: list[str] | None = None) -> int:
               "choose another port with --port.", file=sys.stderr)
         return 1
     actual = httpd.server_address[1]
+    if view.index:
+        view.index.start()
     print("Open this address in a browser:\n\n" + "".join(f"  https://{h}/#{view.token}\n" for h in hosts or [])
           + f"  http://localhost:{actual}/#{view.token}\n\n"
           + (f"The https address needs a proxy for that name, such as: tailscale serve --bg {actual}\n\n" if hosts else
              f"On another computer, start this through SSH so that the address works there:\n"
              f"  ssh -t -L {actual}:localhost:{actual} USER@{view.host} agentsec monitor --web --port {actual}\n\n")
           + ("" if m.running(view.directory) else "The monitor itself is NOT running yet. Start it with: agentsec monitor\n\n")
-          + "Whoever has the address can read what the monitor logged. Ctrl-C stops the page and leaves the monitor running.", flush=True)
+          + "Whoever has the address can read what your agents did, with commands and their output. Ctrl-C stops the page and leaves the monitor running.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print()
     finally:
         httpd.server_close()
+        if view.index:
+            view.index.stop()
     return 0
