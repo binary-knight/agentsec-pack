@@ -55,7 +55,11 @@ function table(columns, rows, { sort, go, limit = 400, key, selected } = {}) {
   const box = el("div", "wrap"), sortable = columns.filter(c => c.value);
   // When the columns do not fit the box the table is in, each row becomes a record with labels.
   let shown = 0;
-  const fit = () => { if (box.clientWidth) box.classList.toggle("records", box.clientWidth < Math.min(845, shown * 105)) };
+  const fit = () => {
+    if (!box.clientWidth) return;
+    box.classList.remove("records");
+    box.classList.toggle("records", box.clientWidth < Math.min(845, shown * 105) || !expanded && box.querySelector("table").offsetWidth > box.clientWidth);
+  };
   new ResizeObserver(fit).observe(box);
   const change = (col, reverse, mobile) => {
     down = reverse ? !down : !!col.num; by = col.name;
@@ -277,7 +281,7 @@ async function overview() {
   const out = [el("div", "section", el("h2", "lead", first ? `${plural(worst.length, "finding")} to review now` :
     reading(f) ? "Checking saved sessions…" : !f.sessions ? "No critical or high monitor notices open" : "No open critical or high findings in the available records"),
     link("findings", { level: LEVELS.join(",") }, `All open findings (${count(open.length)})`)),
-    el("div", "summary", LEVELS.map(l => link("findings", { level: l }, level(l, `${count(open.filter(k => k.level === l).length)} ${l}`))), el("span", "muted", scopeNote))];
+    el("div", "summary", LEVELS.map(l => { const n = open.filter(k => k.level === l).length; return n ? link("findings", { level: l }, level(l, `${count(n)} ${l}`)) : el("span", "muted", `No ${l}`) }), el("span", "muted", scopeNote))];
   if (first) {
     out.push(el("div", "queue", worst.slice(0, 5).map(k => item(k, {}))),
       worst.length > 5 && link("findings", { level: "critical,high" }, `Review all ${count(worst.length)} critical and high findings`));
@@ -294,18 +298,19 @@ async function overview() {
 }
 
 const HELPERS = /^(\S*\/)?(bwrap|socat|cat|sleep|tail|apply-seccomp|(ba|z)?sh)( |$)/;
-const doing = a => a.processes.filter(p => !p.agent && p.depth > 0 && !HELPERS.test(p.command)).at(-1);
+// The command the agent is on: the newest one it asked for, or else the newest program that did not start with the agent, as its connectors do.
+const newest = list => list.reduce((best, p) => !best || p.began > best.began + 1 ? p : best, null);
+const doing = a => { const own = a.processes.filter(p => !p.agent && p.depth > 0); return newest(own.filter(p => p.asked)) || newest(own.filter(p => p.began > a.began + 60 && !HELPERS.test(p.command))) };
 const STATUS = { busy: "Working", shell: "Running a command", idle: "Waiting", waiting: "Waiting for you" };
 const protection = p => p?.box ? `Sandbox ${p.box}` : p?.known ? "No sandbox visible" : "Sandbox unknown";
 const policy = a => a.policy?.sandbox === "danger-full-access" ? el("strong", "high", "Full access setting") : a.policy?.sandbox && `Setting · ${a.policy.sandbox}`;
 const limitText = a => {
-  const p = doing(a) || a.processes[0];
-  const setting = policy(a);
-  return [el("span", null, protection(p), p?.box && " · " + (a.boxes.find(b => b.id === p.box)?.by || "isolated")), setting && el("span", "setting", setting)];
+  const p = doing(a) || a.itself && a.processes[0], setting = policy(a);
+  return [p ? el("span", null, protection(p), p.box && " · " + (a.boxes.find(b => b.id === p.box)?.by || "isolated")) : el("span", "muted", "No command running"), setting && el("span", "setting", setting)];
 };
 const agentsTable = (list, note) => list.length ? [el("p", "muted", "Sandbox visibility is for the process shown. Some restrictions, including Landlock, may be invisible."),
   table([{ name: "Agent", value: a => a.agent, show: a => [link("live", { pid: a.pid }, a.agent), el("div", "muted mono", place(a.cwd))] },
-    { name: "Work", class: "work", show: a => [a.title || el("span", "muted", "No session matched"), el("div", "mono", (doing(a) || a.processes[0])?.command)] },
+    { name: "Work", class: "work", show: a => [a.title || el("span", "muted", "No session matched"), doing(a) && el("div", "mono", doing(a).command)] },
     { name: "State", value: a => a.status || "", show: a => STATUS[a.status] || a.status || "Unknown" },
     { name: "Sandbox now", show: limitText },
     { name: "Recent commands", extra: true, show: a => a.ran ? share(a.ran.inside, a.ran.outside) : "Unknown" }, { name: "Programs", num: true, value: a => a.processes.length, show: a => count(a.processes.length) },
@@ -342,7 +347,7 @@ async function finding(f, keep) {
   const act = el("button", { class: "act" + (isOpen(f) ? " main" : ""), onclick: () => mark([f], isOpen(f)) }, isOpen(f) ? "Mark as handled" : "Open again");
   return el("article", { class: "pane", tabindex: -1 }, el("div", "bar", el("button", { class: "back act", onclick: () => location.hash = address("findings", keep) }, "Back to findings"), level(f.level), el("span", "muted", evidence(f), !isOpen(f) && " · Handled")),
     el("h2", null, f.title), f.about && el("p", "mono", f.about),
-    el("p", "muted", [f.agent, f.project, f.count > 1 && plural(f.count, f.sessions ? "session" : "step"), f.first !== f.time ? `${at(f.first)} – ${at(f.time)}` : at(f.time)].filter(Boolean).join(" · ")),
+    el("p", "muted", [f.agent, f.project !== f.about && f.project, f.count > 1 && plural(f.count, f.sessions ? "session" : "step"), f.first !== f.time ? `${at(f.first)} – ${at(f.time)}` : at(f.time)].filter(Boolean).join(" · ")),
     el("h3", null, "Why it matters"), el("p", null, f.why), f.notes.map(n => el("p", null, n)),
     f.unproven && [el("h3", null, "What this does not show"), el("p", null, f.unproven)],
     el("div", "advice", el("b", null, "What to do"), el("div", null, f.check)),
@@ -373,7 +378,7 @@ async function liveView(args) {
     el("dt", null, "System calls"), el("dd", null, b.filter ? "Filtered" : "Not filtered"), el("dt", null, "Gaining rights"), el("dd", null, b.no_new_rights ? "Blocked (sudo cannot work)" : "Not blocked"), el("dt", null, "Kept apart"), el("dd", null, b.apart.join(", ") || "nothing")),
     b.files && [more("Hidden from it", b.files.hidden), more("Read-only inside those folders", b.files.fixed)]);
   const pane = el("div", { class: "pane live", tabindex: -1 }, el("button", { class: "back act", onclick: () => location.hash = address("live") }, "Back to the list"), el("h2", null, a.title || `${a.agent} in ${a.project || "a folder that is not known"}`), el("p", "muted mono", a.cwd),
-    el("div", "current", el("b", null, "Running process"), el("span", "muted", limitText(a)), el("div", "mono", (doing(a) || a.processes[0])?.command)),
+    el("div", "current", el("b", null, "Running command"), el("span", "muted", limitText(a)), doing(a) && el("div", "mono", doing(a).command)),
     el("p", "muted", "The kernel view groups processes by sandbox. Filters may differ by process and Landlock restrictions may be invisible. ", link("measured", {}, "View sandbox measurements")),
     a.boxes.length ? el("div", "columns", a.boxes.map(box)) : el("p", null, "No sandbox is visible for these processes. Some agents create one only while a command runs."),
     el("h3", null, "Agent and session"),

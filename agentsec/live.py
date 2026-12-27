@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import functools
 import os
 import re
+import shlex
 import time
 from typing import Any
 
@@ -85,6 +87,22 @@ def mounts(text: str) -> dict[str, Any]:
         elif any(path.startswith(p.rstrip("/") + "/") for p in writable):
             fixed.append(path)
     return {"root_writable": bool(seen.get("/", (True,))[0]), "writable": writable[:60], "hidden": hidden[:80], "fixed": fixed[:80]}
+
+
+@functools.lru_cache(1024)
+def asked(argv: str) -> str:
+    """The command itself, when Claude Code's shell set-up stands around it. Empty when this is not one. `argv` is as /proc has it."""
+    args = argv.split("\0")
+    if "-c" not in args[:4] or os.path.basename(args[0]) == "bwrap":
+        return ""
+    script = args[args.index("-c") + 1] if args.index("-c") + 1 < len(args) else ""
+    if "/.claude/shell-snapshots/" not in script:
+        return ""
+    try:
+        words = shlex.split(script)
+    except ValueError:
+        return ""
+    return next((after for word, after in zip(words[-2::-1], words[:0:-1]) if word.lstrip("\\") == "eval"), "").strip()
 
 
 def limits(proc: str, pid: int, own: dict[str, str], known: dict[str, Any]) -> dict[str, Any]:
@@ -201,8 +219,8 @@ def look(index: s.Index | None = None, proc: str = "/proc") -> dict[str, Any]:
                 boxes[key]["no_new_rights"] |= hold["no_new_rights"]
                 boxes[key]["apart"] = [v for v in SPACES.values() if v in boxes[key]["apart"] or v in hold["apart"]]
             nested = pid in ids and pid != a["pid"]
-            argv = _read(f"{proc}/{pid}/cmdline", 65536).replace("\0", " ").strip()
-            rows.append({"pid": pid, "depth": depth, "name": s.short(p["name"], 40), "command": s.short(argv or f"[{p['name']}]", 600), "began": now - (up - p["began"] / tick),
+            argv = _read(f"{proc}/{pid}/cmdline", 65536)
+            rows.append({"pid": pid, "depth": depth, "name": s.short(p["name"], 40), "command": s.short(asked(argv) or argv.replace("\0", " ").strip() or f"[{p['name']}]", 600), "asked": bool(asked(argv)), "began": now - (up - p["began"] / tick),
                          "cpu": round(p["ticks"] / tick, 2), "memory": p["pages"] * page, "box": boxes[key]["id"] if key else None, "known": hold.get("known", False), "agent": nested})
             if not nested:              # an agent started by another one has its own entry
                 stack += [(c, depth + 1, by) for c in sorted(below.get(pid, []), reverse=True) if c in table]

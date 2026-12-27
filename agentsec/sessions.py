@@ -277,6 +277,8 @@ def _codex(s: Session, d: dict[str, Any], at: int, size: int, done: list[Event])
     s.first, s.last = s.first or when, max(s.last, when)
     if d.get("type") == "session_meta":
         s.parent = str(p.get("parent_thread_id") or "") or s.parent
+        if s.parent and p.get("agent_path"):        # the name its starter gave the job
+            s.title = s.title or short(os.path.basename(str(p["agent_path"])), 80)
         s.cwd = s.first_cwd = str(p.get("cwd") or "")
         s.version = str(p.get("cli_version") or "")[:40]
         return
@@ -288,6 +290,13 @@ def _codex(s: Session, d: dict[str, Any], at: int, size: int, done: list[Event])
         s.modes[s.policy["asks"]] = s.modes.get(s.policy["asks"], 0) + 1
         if isinstance(p.get("model"), str):
             s.models[p["model"][:60]] = s.models.get(p["model"][:60], 0) + 1
+        return
+    if p.get("type") == "message":
+        # `codex exec` can keep its prompt here only. It names the session, and is not a step of its own.
+        c = p.get("content")
+        text = "\n".join(str(k.get("text") or "") for k in c if isinstance(k, dict)).strip() if isinstance(c, list) else ""
+        if p.get("role") == "user" and not s.prompt and text and not text.startswith(("<", "# AGENTS.md")):
+            s.prompt = short(text, 160)
         return
     if p.get("type") == "token_count":
         info = p.get("info") if isinstance(p.get("info"), dict) else {}
@@ -340,7 +349,7 @@ def _codex(s: Session, d: dict[str, Any], at: int, size: int, done: list[Event])
 
 _READERS = {"Claude Code": _claude, "Codex": _codex}
 _MARKS = {"Claude Code": (b'"type":"assistant"', b'"type":"user"', b'"type":"ai-title"', b'"type":"custom-title"', b'"type":"agent-name"', b'"type":"permission-mode"'),
-          "Codex": (b'"item_completed"', b'"session_meta"', b'"turn_context"', b'"token_count"')}
+          "Codex": (b'"item_completed"', b'"session_meta"', b'"turn_context"', b'"token_count"', b'"role":"user"')}
 # Copies of what was sent to the model. They are most of the file, and nothing in them is new.
 _SKIP = (b'{"type":"api-request', b'{"type":"data-flow', b'{"type":"file-history')
 

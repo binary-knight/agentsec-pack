@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -204,6 +205,16 @@ def test_a_codex_session(home):
     assert f["level"] == "high" and f["project"] == "/w/other" and f["sessions"] == [s.id]
 
 
+def test_a_codex_prompt_that_is_only_a_message_names_the_session(home):
+    codex(home, [{"type": "CommandExecution", "command": ["bash", "-lc", "ls"], "exit_code": 0}])
+    [path] = [os.path.join(b, n) for b, _, names in os.walk(home / ".codex") for n in names]
+    say = lambda text, role="user": json.dumps({"timestamp": "2026-01-01T00:00:01.000Z", "type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]}}, separators=(",", ":"))
+    with open(path, "a", encoding="utf-8") as out:
+        out.write("\n".join([say("rules", "developer"), say("<environment_context>x"), say("# AGENTS.md instructions for x"), say("Sort the imports"), say("And then the tests")]) + "\n")
+    [s] = index().sessions.values()
+    assert s.prompt == "Sort the imports" and [e.kind for e in s.events] == ["command"]
+
+
 def test_a_codex_session_with_a_sandbox_is_no_finding(home):
     codex(home, [{"type": "CommandExecution", "command": "ls", "exit_code": 0}], sandbox="workspace-write", asks="on-request")
     i = index()
@@ -385,6 +396,18 @@ def test_a_running_agent_and_its_programs(home, monkeypatch):
     finally:
         child.kill()
         child.wait()
+
+
+def test_the_command_inside_claude_codes_shell_set_up():
+    setup = "source /srv/me/.claude/shell-snapshots/snapshot-bash-x.sh 2>/dev/null || true && { 'eval' 'case x in y) ;; esac' ; } && "
+    shell = lambda script, *before: "\0".join([*before, "/bin/bash", "-c", script, ""])
+    assert live.asked(shell(setup + "eval 'npm test' < /dev/null && pwd -P >| /tmp/x-cwd")) == "npm test"
+    assert live.asked(shell(setup + "eval " + shlex.quote("echo 'a b' | wc") + " < /dev/null")) == "echo 'a b' | wc"
+    assert live.asked(shell("exec 3<&- || exit 126; " + setup + "eval ls", "/proc/self/fd/3")) == "ls"
+    about_it = "grep eval /srv/me/.claude/shell-snapshots/x"
+    assert live.asked(shell(setup + "eval " + shlex.quote(about_it))) == about_it
+    for other in ("npm\0test", shell("eval 'ls'"), shell(setup + "eval 'cut off"), shell(setup + "eval ls", "/usr/bin/bwrap", "--new-session"), "bash\0-c", ""):
+        assert live.asked(other) == ""
 
 
 # --- the page's own files -----------------------------------------------------

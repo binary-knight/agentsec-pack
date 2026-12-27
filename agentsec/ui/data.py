@@ -102,7 +102,7 @@ def _numbers(events: list[ss.Event]) -> dict[str, Any]:
 
 def session_row(index: ss.Index, s: ss.Session, levels: dict[str, collections.Counter]) -> dict[str, Any]:
     up = index.parent(s)
-    return {"id": s.id, "agent": s.agent, "title": s.title or s.prompt or "(no text yet)", "project": ss.short(f.project(s), 300), "first": s.first, "last": s.last, "parent": up.id if up else None,
+    return {"id": s.id, "agent": s.agent, "title": s.title or s.prompt or f"Untitled session {s.id[-6:]}", "project": ss.short(f.project(s), 300), "first": s.first, "last": s.last, "parent": up.id if up else None,
             "helper": bool(s.parent), **_numbers(list(s.events)), "tokens": s.tokens, "models": [ss.short(k, 60) for k in s.models], "findings": levels.get(s.id, {})}
 
 
