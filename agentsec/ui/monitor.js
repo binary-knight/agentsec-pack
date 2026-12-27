@@ -162,7 +162,7 @@ function counts() {
   b.replaceChildren("Findings", ...(open.length ? [el("b", { class: open.some(f => f.level === "critical") ? "critical" : "", title: "Critical and high, not handled" }, open.length)] : []));
 }
 const item = (f, args, current) => el("button", { class: "item" + (isOpen(f) ? "" : " done"), "aria-current": current ? "true" : null, onclick: () => location.hash = address("findings", { ...args, id: f.id }) },
-  el("span", "top", level(f.level), el("span", null, ago(f.time))), el("span", "name", f.title), f.about && el("span", "mono", f.about), el("span", "muted", [f.agent, f.project && folder(f.project), f.count > 1 && `${count(f.count)} times`, !isOpen(f) && "handled"].filter(Boolean).join(" · ")));
+  el("span", "top", level(f.level), el("span", null, ago(f.time))), el("span", "name", f.title), f.about && el("span", "mono", f.about), el("span", "muted", [f.agent, f.project && folder(f.project), f.count > 1 && `${count(f.count)} ${f.rule.startsWith("no-") ? "sessions" : "steps"}`, !isOpen(f) && "handled"].filter(Boolean).join(" · ")));
 
 async function overview() {
   const [f, o, l] = await Promise.all([getFindings(), ask("overview", { hours }), ask("live")]);
@@ -209,7 +209,7 @@ async function finding(f, keep) {
   const named = f.sessions ? Object.fromEntries((await ask("sessions", { hours: 2400 })).rows.map(r => [r.id, r])) : {};
   const act = el("button", { class: "act" + (isOpen(f) ? " main" : ""), onclick: () => { mark([f], isOpen(f)); show() } }, isOpen(f) ? "Mark as handled" : "Open again");
   return el("div", "pane", el("button", { class: "back act", onclick: () => location.hash = address("findings", keep) }, "Back to the list"), level(f.level), el("h2", null, f.title), f.about && el("p", "mono", f.about),
-    el("p", "muted", [f.agent, f.project, f.count > 1 && f.rule.startsWith("no-") ? `${count(f.count)} sessions` : f.count > 1 && `${count(f.count)} times`, f.first !== f.time ? `${at(f.first)} to ${at(f.time)}` : at(f.time)].filter(Boolean).join(" · ")),
+    el("p", "muted", [f.agent, f.project, f.count > 1 && f.rule.startsWith("no-") ? `${count(f.count)} sessions` : f.count > 1 && `${count(f.count)} steps`, f.first !== f.time ? `${at(f.first)} to ${at(f.time)}` : at(f.time)].filter(Boolean).join(" · ")),
     el("div", "bar", act, f.session && link("session", { id: f.session }, "Open the session's report")),
     el("h3", null, "Why it matters"), el("p", null, f.why), f.notes.map(n => el("p", null, n)), f.unproven && [el("h3", null, "What this does not show"), el("p", null, f.unproven)], el("h3", null, "What to do"), el("p", null, f.check),
     some.length > 0 && [el("h3", null, "What it rests on", el("small", null, f.count > some.length ? `the latest ${some.length} of ${count(f.count)}` : "")), el("div", "steps", some.map(([sid], i) => got[i] && step(shorten(got[i]), sid, { find: (f.about || "").split("/").pop() })))],
