@@ -76,12 +76,12 @@ def only(i):
 
 # --- text ---------------------------------------------------------------------
 
-@pytest.mark.parametrize("text", [f"export OPENAI_API_KEY={KEY}", f"curl -H 'Authorization: Bearer {'q7' * 12}'", "git clone https://me:hunter2pass@far.example/x", "PGPASSWORD=correcthorse psql",
-                                  "tool --token abcdef123456", "ghp_" + "a1" * 18, "AKIA" + "QW" * 2 + "Q7" * 6, "http://localhost:8766/#" + "aB3_" * 8, "-----BEGIN OPENSSH PRIVATE KEY-----\nabcdefgh\n-----END OPENSSH PRIVATE KEY-----"])
+@pytest.mark.parametrize("text", [f"export OPENAI_API_KEY={KEY}", f"curl -H 'Authorization: Bearer {'q7' * 12}'", "git clone https://me:" + "hunter2pass" + "@far.example/x", "PGPASSWORD=correcthorse psql",
+                                  "tool --token vwxyzv123456", "ghp_" + "a1" * 18, "AKIA" + "QW" * 2 + "Q7" * 6, "http://localhost:8766/#" + "aB3_" * 8, "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nabcdefgh\n-----END OPENSSH PRIVATE KEY-----"])
 def test_what_looks_like_a_key_is_masked(text):
     out = ss.clean(text)
     assert "[masked]" in out
-    assert not any(k in out for k in ("Z9Z9", "q7q7", "hunter2", "correcthorse", "abcdef123456", "a1a1a1", "Q7Q7", "aB3_aB3_", "abcdefgh"))
+    assert not any(k in out for k in ("Z9Z9", "q7q7", "hunter2", "correcthorse", "vwxyzv123456", "a1a1a1", "Q7Q7", "aB3_aB3_", "abcdefgh"))
 
 
 @pytest.mark.parametrize("text", ["PASSWORD=$PASSWORD ./run", "git log --token-count", "the secret is out", "https://far.example/a#section-two", "sk-learn is a package"])
@@ -360,10 +360,10 @@ def test_a_new_serious_finding_is_news_once_the_sessions_are_read(view, home):
 # --- running agents -----------------------------------------------------------
 
 MOUNTS = """1 0 8:1 / / ro,relatime - ext4 /dev/sda1 rw
-2 1 8:1 /home/me/app /home/me/app rw,relatime - ext4 /dev/sda1 rw
-3 2 8:1 /home/me/app/.git/hooks /home/me/app/.git/hooks ro - ext4 /dev/sda1 rw
-4 1 0:5 / /home/me/.ssh rw - tmpfs tmpfs rw
-5 1 0:6 /null /home/me/.netrc rw - devtmpfs udev rw
+2 1 8:1 /srv/app /srv/app rw,relatime - ext4 /dev/sda1 rw
+3 2 8:1 /srv/app/.git/hooks /srv/app/.git/hooks ro - ext4 /dev/sda1 rw
+4 1 0:5 / /srv/me/.ssh rw - tmpfs tmpfs rw
+5 1 0:6 /null /srv/me/.netrc rw - devtmpfs udev rw
 6 1 0:7 / /tmp/a\\040b rw - ext4 /dev/sda1 rw
 7 1 0:8 / /proc rw - proc proc rw
 """
@@ -371,7 +371,7 @@ MOUNTS = """1 0 8:1 / / ro,relatime - ext4 /dev/sda1 rw
 
 def test_what_a_sandbox_can_write_to():
     got = live.mounts(MOUNTS)
-    assert got == {"root_writable": False, "writable": ["/home/me/app", "/tmp/a b"], "hidden": ["/home/me/.netrc", "/home/me/.ssh"], "fixed": ["/home/me/app/.git/hooks"]}
+    assert got == {"root_writable": False, "writable": ["/srv/app", "/tmp/a b"], "hidden": ["/srv/me/.netrc", "/srv/me/.ssh"], "fixed": ["/srv/app/.git/hooks"]}
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
