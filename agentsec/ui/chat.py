@@ -67,6 +67,23 @@ def tools() -> list[dict[str, Any]]:
     return [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r}, "annotations": {"readOnlyHint": True}} for n, (d, p, r) in _LOOKUPS.items()]
 
 
+def _fit(got: dict[str, Any]) -> str:
+    """As JSON of at most MAX_LOOKUP characters. Whole entries go, the last first, and it says how many."""
+    rows = next((k for k in ("agents", "rows") if k in got), "")
+    text = json.dumps(got, ensure_ascii=False)
+    for keep in (8, 3, 0) if rows == "agents" else ():
+        if len(text) > MAX_LOOKUP:
+            got = {"agents": [{**a, "processes": a["processes"][:keep]} for a in got["agents"]]}
+            text = json.dumps(got, ensure_ascii=False)
+    left = 0
+    while len(text) > MAX_LOOKUP and rows and got[rows]:
+        drop = max(1, len(got[rows]) // 10)
+        left += drop
+        got = {**got, rows: got[rows][:-drop], "left_out": f"{left} more, too long for one answer: ask for less at once"}
+        text = json.dumps(got, ensure_ascii=False)
+    return text
+
+
 def look_up(view: Any, name: str, given: dict[str, Any]) -> str:
     """What a tool returns. It goes through the same questions as the page, so it can read nothing that the page cannot."""
     known = _LOOKUPS[name][1]
@@ -89,7 +106,7 @@ def look_up(view: Any, name: str, given: dict[str, Any]) -> str:
         got = got["text"] if got and "text" in got and name == "read_session" else got
     if not got:
         return "Nothing there. The id may be wrong, or the session older than the days that are read."
-    text = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False)
+    text = got if isinstance(got, str) else _fit(got)
     return text if len(text) <= MAX_LOOKUP else text[:MAX_LOOKUP] + "\n[cut here: ask for less at once]"
 
 

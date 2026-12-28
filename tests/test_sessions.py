@@ -288,7 +288,7 @@ def test_steps_can_be_searched_and_counted(view):
     assert every["total"] == len(every["rows"]) == 7 and sum(map(sum, every["chart"]["columns"])) == 7
     assert dict(map(tuple, every["counts"]["kind"])) == {"command": 5, "edit": 1, "prompt": 1}
     for given, n in (({"q": "make TEST"}, 1), ({"kind": "edit"}, 1), ({"box": "outside"}, 3), ({"result": "failed"}, 1), ({"agent": "Codex"}, 1), ({"host": "far.example"}, 1), ({"file": "/w/app/a|b.py"}, 1),
-                     ({"program": "ls"}, 2), ({"project": "/w/other"}, 1), ({"hours": 0.1, "kind": "command"}, 4), ({"q": "nothing like it"}, 0), ({"since": "x", "skip": "-4", "hours": "nan?"}, 7)):
+                     ({"program": "ls"}, 2), ({"project": "/w/other"}, 1), ({"hours": 0.1, "until": NOW, "kind": "command"}, 4), ({"q": "nothing like it"}, 0), ({"since": "x", "skip": "-4", "hours": "nan?"}, 7)):
         assert ask(view, "steps", **given)["total"] == n, given
     times = [r["time"] for r in ask(view, "steps", order="old")["rows"]]
     assert times == sorted(times)
@@ -362,7 +362,7 @@ def test_storage_is_counted_and_the_page_writes_nothing(view, home):
 def test_a_new_serious_finding_is_news_once_the_sessions_are_read(view, home):
     known = view.version()
     c = Claude(home, "77777777")
-    c.runs("cat ~/.aws/credentials", 30)
+    c.runs("cat ~/.aws/credentials", NOW - time.time() + 30)      # half a minute ago, however long the tests before this took
     view.index.look()
     view._kept.clear()
     assert view.version() != known and [u["title"] for u in view.urgent() if "aws" in u["about"]]
@@ -419,6 +419,6 @@ def test_the_script_never_makes_markup_from_text():
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc|javascript:", js)
     with open(os.path.join(folder, "monitor.html"), encoding="utf-8") as f:
         html = f.read()
-    assert not re.search(r"<style|<script>|\son\w+=|https?://", html)
+    assert not re.search(r"<style|<script>|\son\w+=|https?://", html, re.I)
     if shutil.which("node"):
         subprocess.run(["node", "--check", os.path.join(folder, "monitor.js")], check=True)

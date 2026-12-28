@@ -221,3 +221,18 @@ def test_running_agents_stay_within_one_lookup(web, monkeypatch):
     monkeypatch.setattr(web.view, "ask", lambda what, given: {"agents": agents})
     got = json.loads(c.look_up(web.view, "running_agents", {}))["agents"]
     assert [a["pid"] for a in got] == [0, 1, 2, 3] and got[0]["programs"] == 100 and len(got[0]["processes"]) == 25
+    # More than fit: fewer programs each first, then whole agents go, and it says so.
+    agents[:] = [{**agents[0], "pid": n} for n in range(60)]
+    got = json.loads(c.look_up(web.view, "running_agents", {}))["agents"]
+    assert len(got) == 60 and got[0]["programs"] == 100 and len(got[0]["processes"]) < 25
+    agents[:] = [{**agents[0], "pid": n, "connections": ["x" * 50] * 50} for n in range(60)]
+    text = c.look_up(web.view, "running_agents", {})
+    got = json.loads(text)
+    assert len(text) <= c.MAX_LOOKUP and 0 < len(got["agents"]) < 60 and got["left_out"].startswith(f"{60 - len(got['agents'])} more")
+
+
+def test_long_rows_are_left_out_whole(web, monkeypatch):
+    monkeypatch.setattr(web.view, "ask", lambda what, given: {"total": 100, "more": False, "rows": [{"n": i, "text": "\"" * 900} for i in range(100)]})
+    text = c.look_up(web.view, "search_steps", {})
+    got = json.loads(text)
+    assert len(text) <= c.MAX_LOOKUP and got["total"] == 100 and 0 < len(got["rows"]) < 100 and got["left_out"]
