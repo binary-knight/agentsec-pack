@@ -477,7 +477,8 @@ def cmd_monitor(args: argparse.Namespace) -> int:
         return monitor.status(limit=args.last)
     if args.service:
         if args.web:
-            options = ["--web", "--port", str(args.port), *(x for h in args.host for x in ("--host", h))]
+            options = ["--web", "--port", str(args.port), *(x for h in args.host for x in ("--host", h)), *["--no-history"] * args.no_history]
+            options += (["--days", f"{args.days:g}"] if args.days != 7 else []) + [x for r in args.reports for x in ("--reports", os.path.abspath(r))] + ["--chat"] * args.chat
         else:
             options = [x for name, given in (("--agent", args.agent), ("--expect", args.expect)) for one in given for x in (name, one)]
             options += ["--interval", f"{args.interval:g}"] if args.interval != 2.0 else []
@@ -489,7 +490,7 @@ def cmd_monitor(args: argparse.Namespace) -> int:
         return 0
     if args.web:
         from .ui.monitor import serve
-        return serve(args.port, args.host)
+        return serve(args.port, args.host, history=not args.no_history, days=args.days, reports=args.reports, chat=args.chat)
     try:
         return monitor.Monitor(extra_agents=args.agent, expect=args.expect, desktop=not args.no_notify,
                                history=not args.no_history).run(args.interval)
@@ -508,6 +509,13 @@ def _interval(text: str) -> float:
     value = float(text)
     if not 0.1 <= value <= 3600:
         raise argparse.ArgumentTypeError("must be between 0.1 and 3600 seconds")
+    return value
+
+
+def _days(text: str) -> float:
+    value = float(text)
+    if not 0.1 <= value <= 90:
+        raise argparse.ArgumentTypeError("must be between 0.1 and 90 days")
     return value
 
 
@@ -776,15 +784,18 @@ def main(argv: list[str] | None = None) -> int:
     mo = sub.add_parser("monitor", help="(experimental) stay running and tell you when something that can run or steer something later changes while any agent is active")
     mo.add_argument("--status", action="store_true", help="is it running, which agents are active, and what changed lately")
     mo.add_argument("--last", type=int, default=20, metavar="N", help="with --status, how many changes to show (default: 20)")
-    mo.add_argument("--web", action="store_true", help="show a page with the notices, for a browser on this machine or over an SSH tunnel; it runs beside the monitor")
+    mo.add_argument("--web", action="store_true", help="show a console in the browser: running agents and their sandboxes, findings, sessions and every command; for this machine or over an SSH tunnel, beside the monitor")
     mo.add_argument("--port", type=int, default=8766, metavar="N", help="with --web, the port on 127.0.0.1 (default: 8766)")
     mo.add_argument("--host", action="append", default=[], type=_host_name, metavar="NAME", help="with --web, a name that a proxy such as 'tailscale serve' uses for this page; repeatable")
+    mo.add_argument("--days", type=_days, default=7, metavar="N", help="with --web, how many days of saved sessions to read (default: 7)")
+    mo.add_argument("--reports", action="append", default=[], metavar="DIR", help="with --web, also show the sandbox measurements saved in this folder; repeatable")
+    mo.add_argument("--chat", action="store_true", help="with --web, let the page ask your Claude Code about what it shows; the question and what it looks up go to your model provider, and it can only read")
     mo.add_argument("--service", action="store_true", help="print a systemd user service that starts it at login, or the page's with --web; nothing is installed")
     mo.add_argument("--agent", action="append", default=[], metavar="NAME", help="also treat a program with this name as an agent; repeatable")
     mo.add_argument("--expect", action="append", default=[], metavar="GLOB", help="only log this change, by its reported path; repeatable")
     mo.add_argument("--interval", type=_interval, default=2.0, metavar="SECONDS", help="time between checks (default: 2)")
     mo.add_argument("--no-notify", action="store_true", help="keep the log, send no desktop notification")
-    mo.add_argument("--no-history", action="store_true", help="do not read Claude Code's and Codex's saved sessions; only where a file is then decides how loud a notice is")
+    mo.add_argument("--no-history", action="store_true", help="do not read Claude Code's and Codex's saved sessions; only where a file is then decides how loud a notice is, and --web shows only the notices and running agents")
     mo.set_defaults(func=cmd_monitor)
 
     c = sub.add_parser("compare", help="print scores side by side")
